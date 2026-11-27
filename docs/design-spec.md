@@ -49,9 +49,10 @@
 ### Camera Rig (Elevated Miniature Perspective)
 - **Projection:** Strictly Perspective (never Orthographic — Godot Depth of Field breaks in Orthographic).
 - **FOV:** `28°` (narrow-FOV miniature compression).
-- **Default Exploration View:** `-40°` pitch, `14m` follow distance, smooth spring-damped follow on the ranger, right-click drag to orbit, scroll wheel to zoom (`10m–22m`).
-- **Tabletop Build View (Toggle Key):** Smoothly tweens (`0.3s` cubic ease-out) to `-55°` pitch and `20m` distance centered on the ranger.
-- **Tilt-Shift Depth of Field:** `CameraAttributesPractical` on `Camera3D` with `dof_blur_far_enabled = true`, `dof_blur_near_enabled = true`, `dof_blur_amount = 0.10`. Dynamically update `dof_blur_far_distance = camera_distance + 12.0` and `dof_blur_near_distance = max(2.0, camera_distance - 8.0)` so the ranger stays razor-sharp at every zoom level.
+- **Default Exploration View:** `-30°` pitch (`-28°` to `-32°` range), `16m` follow distance, smooth spring-damped follow on the ranger, right-click drag to orbit, scroll wheel to zoom (`10m–24m`), so towering trees and distant misty horizons frame the explorer.
+- **Tabletop Build View (Toggle Key):** Smoothly tweens (`0.3s` cubic ease-out) to `-50°` pitch and `20m` distance centered on the ranger.
+- **Tilt-Shift Depth of Field:** `CameraAttributesPractical` on `Camera3D` with `dof_blur_far_enabled = true`, `dof_blur_near_enabled = true`, `dof_blur_amount = 0.08–0.10`. Dynamically update `dof_blur_far_distance = camera_distance + 12.0` and `dof_blur_near_distance = max(2.0, camera_distance - 8.0)` so the ranger stays razor-sharp at every zoom level.
+- **Horizon Framing:** Surround every island with 3–5 distant silhouette sea-stacks and neighboring islands (`180m–300m+` offshore in coastal mist) so the world always feels expansive and continuous.
 
 ### Rendering & Performance Guardrails
 - **Tonemapper:** `AgX` (`tonemap_exposure = 1.0`, `tonemap_white = 6.0`).
@@ -69,14 +70,15 @@
 
 ## 4. Proportions, Characters & Animation Spec
 
-### Scale & Silhouettes (Chunky Cozy)
-- **Character Height:** Ranger is `1.5m` tall, built at ~3.5–4.5 heads tall (sturdy boots, oversized cloak/hood, visible pack, iron lantern clipped at hip).
-- **Door / Shelter Scale:** `2.2m` tall doorways and lean-tos (~1.45× character height) so interiors read clearly from `-40°` pitch.
-- **The Dog:** `0.65m` tall, stocky silhouette (floppy ears, wagging tail, visible waxed saddlebag once upgraded). High-contrast rust/cream fur so it never blends into sage grass.
-- **Craftspeople:** Same chunky proportions as the ranger, distinguished by one iconic silhouette prop (Charcoal Burner: wide hat + coal hod; Weaver: draped shawl + spool pack; Ropemaker: coiled hemp over shoulder; Mason: leather apron + mallet; Ironworker: stout apron + tongs).
+### Scale & Silhouettes (Small Explorer, Vast World)
+- **World Scale Philosophy:** The explorer must feel like a small, quiet individual in a vast, weather-beaten coastal wilderness—never a toy on a tiny board-game tile. Full production islands are expansive, large-scale wildernesses (small test slices are strictly for early prototyping/demos).
+- **Environmental Scale:** Coastal pines/cedars tower at `8m–15m` tall (with `~3.5m` bare lower trunk clearance so the ranger walks underneath cleanly), slate boulders are `1.5m–3.5m` tall, and terraced cliffs rise `8m–14m`.
+- **Character Height & Proportions:** Ranger is `1.5m` tall, built at calm, grounded-chunky `~4.5–5.5` heads tall (sturdy boots, long draped hooded cloak, visible pack, iron lantern clipped at hip—never a spherical blob or bobblehead).
+- **Door / Shelter Scale:** `2.4m–2.8m` tall lean-tos and doorways (`~1.6x` character height) so interiors read clearly from `-30°` pitch.
+- **The Dog:** `0.60m–0.65m` tall, stocky coastal hound silhouette with clear snout, floppy ears, tail, and waxed saddlebag once upgraded. High-contrast warm terracotta/cream fur so it never blends into sage grass.
 
 ### Locked Rigging & Animation Spec
-- Do NOT use `SkeletonProfileHumanoid` mocap retargeting (chunky 3.5-head proportions deform poorly with realistic mocap). Use simple, clean custom armatures exported inside the `.glb` with `AnimationPlayer` clips keyframed at `24fps`.
+- Do NOT use `SkeletonProfileHumanoid` mocap retargeting (chunky stylized proportions deform poorly with realistic mocap). Use simple, clean custom armatures exported inside the `.glb` with `AnimationPlayer` clips keyframed at `24fps`. Movement must stay calm, sturdy, and unhurried (gentle steady stride and slight lean into wind/rain—never a goofy cartoon side-to-side waddle or exaggerated bounce).
 - **No Foot IK or real-time cloth physics** in v1.
 - **Ranger Armature (10–12 bones):** `root`, `pelvis`, `spine`, `head`, `arm_l`, `arm_r`, `leg_l`, `leg_r`, `pack`, `lantern_socket`. Exact clip names: `idle`, `walk`, `walk_chilled`, `work_swing`, `whistle`, `rest_sit`.
 - **Dog Armature (9–11 bones):** `root`, `body`, `head`, `ear_l`, `ear_r`, `tail`, `leg_fl`, `leg_fr`, `leg_bl`, `leg_br`. Exact clip names: `idle_sit`, `trot`, `sniff_track`, `shake_dry`, `bark_alert`.
@@ -88,12 +90,13 @@
 
 | Asset | Variants | Poly Target | Key Implementation Notes |
 | :--- | :--- | :--- | :--- |
-| Stepped Contour Island Terrain | Per-island mesh | 8k–15k | Terraced slopes clearly distinguish walkable ground (`<30°`) from cliffs (`>45°`). Samples dynamic trail splatmap. |
-| Stylized Pine / Cedar | 3 sizes | 250–450 | Clumpy, rounded foliage tiers (no alpha-card leaves); wind sway in vertex shader. |
-| Slate Boulders & Cliff Slabs | 4 shapes | 80–200 | Soft beveled faces; flat-topped variants double as climbable ledges. |
-| Grass Tufts & Marsh Reeds | 2 tufts | 15–30 | Rendered via `MultiMeshInstance3D`; scaled to `0.0` wherever the trail splatmap marks cleared ground. |
+| Stepped Contour Island Terrain | Per-island mesh | 8k–15k | Expansive terraced coastal slopes clearly distinguishing walkable ground (`<30°`) from towering cliffs (`8m–14m`, `>45°`). Never carve sharp V-shaped math trenches; creeks must be wide (`6m–8m`) with gentle sandy/pebbly fordable banks. Samples dynamic trail splatmap (`512x512` per prototype slice or tiled/chunked splatmaps for massive full-scale islands). |
+| Stylized Pine / Cedar | 3 sizes | 250–450 | `8m–15m` tall with `~3.5m` bare lower trunk clearance and asymmetric, clumpy rounded foliage tiers (no alpha-card leaves, no stacked identical cones); wind sway in vertex shader. |
+| Slate Boulders & Cliff Slabs | 4 shapes | 80–200 | `1.5m–3.5m` tall softly beveled coastal slate slabs with mossy caps and subtle hand-carved warble; flat-topped variants double as climbable ledges. |
+| Grass Tufts & Marsh Reeds | 2 tufts | 15–30 | Rendered via `MultiMeshInstance3D`. Never scatter uniformly like carpet—cluster organically around boulder bases, tree roots, and creek banks, leaving clean open moss/meadow breathing room between patches. Scaled to `0.0` wherever the trail splatmap marks cleared ground. |
 | Brambles / Overgrown Brush | 2 clusters | 120–200 | Clearable obstacle; plays quick rustle + shrink/dissolve when cut with billhook. |
 | Shallow Creek / Water Plane | Modular | Flat grid | Depth-fade shader so shallow water looks pale/translucent and deep water turns dark slate. |
+| Distant Silhouette Sea-Stacks | 3–5 shapes | 150–300 | Low-detail distant coastal stacks and islands placed `180m–300m+` offshore in fog to create vast horizon depth. |
 
 ### B. Trail, Crossing & Camp Kit (Player-Built)
 
@@ -126,17 +129,20 @@
 - **Cozy Shelter Muffle Effect:** Place an `AudioEffectLowPassFilter` on the `Ambient_Weather` bus. When the ranger is exposed, cutoff = `20000 Hz`; when entering any Shelter `Area3D`, smoothly tween cutoff down to `1400 Hz` over `0.4s` so rain instantly sounds like warm patter on a timber roof while hearth crackle stays crisp on `SFX_Foley`.
 - **Tactile Foley:** Gravel vs. wet grass vs. splashy stone footsteps; heavy wooden clunk on lean-to placement; dry flint tink on iron lantern; short warm whistle for the dog.
 - **Music:** Sparse acoustic guitar / felt piano swells—quiet during storms, blooming softly when lighting a new hearth or returning to Home Harbor.
+- **Real Audio Only (No Harsh Procedural Noise):** Never use harsh synthesized white-noise or beeps as audio placeholders. Store real CC0 `.ogg`/`.wav` recordings in `res://assets/audio/` (`rain_coastal_loop.ogg`, `wind_pines_loop.ogg`, `hearth_crackle_loop.ogg`, `footsteps_gravel_wet.ogg`) with graceful silent fallback if a file is not yet present.
 
 ## 7. Technical Contracts (Zero-Ambiguity Rules for Engineering & AI Agents)
 
 ### Locked Project Folder Structure
 - `res://scenes/` (`main.tscn`, `islands/home_harbor.tscn`, `islands/isle_01_prototype.tscn`, `props/`, `characters/`)
 - `res://assets/models/` (all exported `.glb` files)
+- `res://assets/audio/` (CC0 ambient, foley, and music recordings)
 - `res://assets/materials/` (`master_palette.png` and shared `ShaderMaterial` resources)
 - `res://shaders/` (`matte_diorama.gdshader`, `terrain_diorama.gdshader`, `water_diorama.gdshader`, `build_ghost.gdshader`)
 - `res://scripts/` (`autoloads/`, `player/`, `dog/`, `building/`, `weather/`, `dialogue/`)
 - `res://resources/` (`BuildableData`, `CraftspersonData`, `WeatherPreset` custom Resource classes)
 - `res://ui/` (`hud_pack_charges.tscn`, `dialogue_box.tscn`, `nautical_chart.tscn`)
+- `docs/asset-manifest.md` (shared handoff manifest between the Blender designer and Godot developer)
 
 ### Locked Collision Layers (3D Physics)
 
@@ -160,7 +166,7 @@
 - **Chilled State:** Triggers below `40.0` warmth (`0.75x` walk speed, `walk_chilled` animation, subtle cool screen-edge vignette alpha `0.0` to `0.35`).
 - **Warm Retreat (Soft Fail):** At `0.0` warmth, play `1.2s` warm amber fade-out and respawn ranger + dog at last lit shelter or Home Harbor dock with `100.0` warmth and full Pack Charges. Never erase placed builds or progress.
 - **Pack Charges:** Base = `3` slots; `+1` slot after Weaver dog saddlebag upgrade (`4` max).
-- **Terrain Trail Splatmap:** `512x512` world-space `ImageTexture` per island (`R` channel = dirt trail blend, `G` channel = grass suppression). Updating a `Path3D` spline stamps a soft circular brush along sampled curve points and calls `texture.update(image)`.
+- **Terrain Trail Splatmap:** `512x512` world-space `ImageTexture` for compact prototype slices, scaling to chunked/tiled splatmaps (`512x512` per terrain chunk) on massive full-scale islands so trail resolution stays crisp regardless of island size. Updating a `Path3D` spline stamps a soft circular brush along sampled curve points and calls `texture.update(image)`.
 - **Build Ghost Shader (`build_ghost.gdshader`):** Soft translucent matte silhouette — Valid placement = `#EFE6D5` (alpha `0.55`); Invalid placement = `#C86D58` (alpha `0.55`). No neon grids or bright green/red wireframes.
 - **Save Persistence (`user://save_slot_1.json`):** Stores `current_island`, `unlocked_tools[]`, `reconnected_craftspeople[]`, `completed_dominoes[]`, and per-island dictionaries containing `placed_structures[]` (`type`, `pos`, `rot_y`, `is_lit`) and `trail_splines[]` (arrays of `Vector3` points). Auto-save whenever a structure is placed, a lantern is lit, or the player boards the boat.
 
@@ -173,11 +179,15 @@ Any asset, shader, or feature that violates these rules must be rejected in revi
 5. **No razor-sharp default cubes/cylinders.** Everything gets a bevel pass.
 6. **No survival inventory or material grinding.** Stick strictly to Pack Charges and unlocked craft techniques.
 7. **No heavy SDFGI or cluttered 3D UI icons** floating over villagers' heads.
+8. **No toy-sized trees or cramped horizons.** Pines must tower (`8m–15m`) over the `1.5m` explorer, and distant misty sea-stacks must frame the ocean horizon.
+9. **No blob/bobblehead characters or goofy cartoon waddles.** Movement stays calm, sturdy, and unhurried.
+10. **No math-carved trench rivers, uniform carpet grass scatter, or harsh synthesized placeholder audio.**
 
 ## 9. Asset & Feature Sign-Off Checklist (Definition of Done)
 - [ ] Origin at bottom-center `(0, 0, 0)` and scale/rotation applied before `.glb` export.
 - [ ] Bevel pass + weighted normals applied; no razor-sharp edges.
 - [ ] Mapped to `master_palette.png` using `matte_diorama.gdshader`; roughness `0.85–0.98`, specular `0.05–0.12`.
-- [ ] Readable silhouette from `-40°` pitch at `14m` (exploration) and `-55°` at `20m` (build view).
+- [ ] Readable silhouette from `-30°` pitch at `16m` (exploration) and `-50°` at `20m` (build view).
 - [ ] Tested in both Sunny Morning and Rainy Dusk beside a `#FFB35C` lantern light.
 - [ ] Assigned to correct Collision Layer (`1–6`) with simple primitive colliders; frame time stays locked at 60 FPS.
+- [ ] Logged in `docs/asset-manifest.md` with dimensions, triangle count, clip names (if rigged), and integration status.
