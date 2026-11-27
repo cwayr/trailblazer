@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/water_diorama.gdshader" id="1"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/shallow_color = Color(0.58, 0.67, 0.7, 1)
+shader_parameter/deep_color = Color(0.247, 0.302, 0.388, 1)
+shader_parameter/foam_color = Color(0.851, 0.824, 0.753, 1)
+shader_parameter/depth_fade_distance = 1.1
+shader_parameter/foam_threshold = 0.16
+shader_parameter/roughness_val = 0.2
+shader_parameter/specular_val = 0.12
+shader_parameter/wave_speed = 1.2

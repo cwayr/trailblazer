@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/build_ghost.gdshader" id="1"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/is_valid = true
+shader_parameter/valid_color = Color(0.937, 0.902, 0.835, 1)
+shader_parameter/invalid_color = Color(0.784, 0.427, 0.345, 1)
+shader_parameter/ghost_alpha = 0.55

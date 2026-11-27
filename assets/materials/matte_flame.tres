@@ -1,0 +1,19 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://shaders/matte_diorama.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://assets/materials/master_palette.png" id="2"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/palette_tex = ExtResource("2")
+shader_parameter/roughness_val = 0.90
+shader_parameter/specular_val = 0.06
+shader_parameter/metallic_val = 0.0
+shader_parameter/grain_strength = 0.02
+shader_parameter/grain_scale = 5.5
+shader_parameter/ao_strength = 0.2
+shader_parameter/emission_color = Color(1, 0.702, 0.361, 1)
+shader_parameter/emission_energy = 2.6
+shader_parameter/wind_strength = 0.0
+shader_parameter/wind_speed = 1.6
+shader_parameter/wind_direction = Vector2(1, 0.35)
