@@ -15,7 +15,7 @@
   licensed **CC0 1.0**. Attribution is not required; credited as thanks.
   Changes: recoloured into `master_palette.png` cells (Weathered Ash-Wood coat, Linen face/chest/legs, Iron nose/eyes),
   flat-shading splits welded, subdivided once and smooth-shaded with weighted normals, chest/barrel widened and legs
-  thickened, pricked ears re-posed into soft folded flaps and the sickle tail re-posed low, new terracotta neckerchief,
+  thickened, pricked ears re-lofted into smooth drop flaps and the sickle tail re-posed low, new terracotta neckerchief,
   ground-level `root` bone added (pole-target helpers removed), new clips `idle_sit`, `trot`, `sniff_track`,
-  `shake_dry`, `bark_alert` built from the source Walk/Idle actions plus hand-keyed layers (sit solved with IK),
-  scaled to 0.73 m tall, facing -Z. Build script: `tools/blender/build_char_dog_cc0.py`.
+  `shake_dry`, `bark_alert` built from the source Walk action (trot re-phased into a diagonal gait) plus hand-keyed layers (sit and shake solved with IK),
+  scaled to 0.72 m tall, facing -Z. Build script: `tools/blender/build_char_dog_cc0.py`.
