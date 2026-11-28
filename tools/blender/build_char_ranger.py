@@ -4,7 +4,9 @@ Universal Base Characters skeleton, restyled for Untitled Trailblazing Game.
 Inputs (CC0, downloaded from quaternius.itch.io; not committed, set CC0_SRC to their folder):
   Male_Ranger.gltf  (Modular Character Outfits - Fantasy [Standard])
   Superhero_Male_FullBody.gltf  (Universal Base Characters [Standard]; only its head/eyes/brows are used)
-  UAL1_Standard.glb  (Universal Animation Library [Standard]; Idle_Loop -> idle, Walk_Loop -> walk)
+  UAL1_Standard.glb  (Universal Animation Library [Standard]; Idle_Loop -> idle, Walk_Loop -> walk,
+                     Walk_Loop (slow + hunch) -> walk_chilled, Sword_Attack (calmer) -> work_swing,
+                     Sitting_Idle_Loop -> rest_sit; whistle is hand-keyed from idle)
 
 blender -b --factory-startup -P tools/blender/build_char_ranger.py [-- --no-render]
 
@@ -36,12 +38,22 @@ def imp(path):
     return [o for o in bpy.data.objects if o not in before]
 
 # ------------------------------------------------------------------ animations from UAL (same 65-bone skeleton)
+# idle/walk are kept verbatim from Idle_Loop / Walk_Loop. The remaining clips are sourced and
+# then tweaked later (after the extra socket bones exist): walk_chilled, work_swing, rest_sit, whistle.
 ual = imp(UAL)
-CLIPS = {"Idle_Loop_Armature": "idle", "Walk_Loop_Armature": "walk"}
+CLIPS = {
+    "Idle_Loop_Armature": "idle",
+    "Walk_Loop_Armature": "walk",
+    "Sword_Attack_Armature": "work_swing",
+    "Sitting_Idle_Loop_Armature": "rest_sit",
+}
 for src, dst in CLIPS.items():
     a = bpy.data.actions[src]; a.name = dst; a.use_fake_user = True
+# walk_chilled starts as a copy of the un-tweaked walk; timescale + hunch happen in finalize_clips.
+ch = bpy.data.actions["walk"].copy(); ch.name = "walk_chilled"; ch.use_fake_user = True
+KEEP = {"idle", "walk", "walk_chilled", "work_swing", "rest_sit"}
 for a in list(bpy.data.actions):
-    if a.name not in CLIPS.values(): bpy.data.actions.remove(a)
+    if a.name not in KEEP: bpy.data.actions.remove(a)
 for o in ual: bpy.data.objects.remove(o, do_unlink=True)
 
 # ------------------------------------------------------------------ ranger outfit
@@ -486,6 +498,165 @@ X_, Y_ = (1, 0, 0), (0, 1, 0)
 add_swing(bpy.data.actions["walk"], "lantern_socket", lambda ph: [(X_, 9 * math.sin(ph - 0.6)), (Y_, 3 * math.sin(2 * ph))])
 add_swing(bpy.data.actions["walk"], "pack", lambda ph: [(X_, 1.2 * math.cos(2 * ph + 0.5))])
 add_swing(bpy.data.actions["idle"], "lantern_socket", lambda ph: [(X_, 1.5 * math.sin(ph)), (Y_, 0.8 * math.sin(ph + 1.0))])
+
+# ------------------------------------------------------------------ finalize extra clips (idle/walk fcurves are not touched)
+def _timescale(act, scale):
+    for fc in act.fcurves:
+        for kp in fc.keyframe_points:
+            kp.co[0] *= scale; kp.handle_left[0] *= scale; kp.handle_right[0] *= scale
+        fc.update()
+
+def _world_add(pb, axis, deg):
+    mw = rig.matrix_world @ pb.matrix
+    head = mw.to_translation()
+    R = Matrix.Rotation(math.radians(deg), 4, axis)
+    pb.matrix = rig.matrix_world.inverted() @ (Matrix.Translation(head) @ R @ Matrix.Translation(-head) @ mw)
+
+def _bone_names(act):
+    names = set()
+    for fc in act.fcurves:
+        if 'pose.bones["' in fc.data_path:
+            names.add(fc.data_path.split('"')[1])
+    return names
+
+def _key_bones(names, frame, also_loc=True):
+    for n in names:
+        pb = rig.pose.bones[n]
+        pb.rotation_mode = "QUATERNION"
+        pb.keyframe_insert("rotation_quaternion", frame=frame)
+        if also_loc:
+            pb.keyframe_insert("location", frame=frame)
+
+def _eval(act, frame):
+    rig.animation_data_create(); rig.animation_data.action = act
+    sc.frame_set(int(round(frame))); bpy.context.view_layer.update()
+
+def _capture(act, frame, names):
+    _eval(act, frame)
+    out = {}
+    for n in names:
+        pb = rig.pose.bones[n]
+        out[n] = (pb.rotation_quaternion.copy(), pb.location.copy())
+    return out
+
+def _apply_capture(cap):
+    for n, (q, loc) in cap.items():
+        pb = rig.pose.bones[n]; pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = q; pb.location = loc
+
+# walk_chilled: same gait as walk, 1.5x slower (32f -> 48f / 2.0s), hunched into cold/wind, in place.
+# Snapshot the time-stretched walk first, then write a fresh action so new keys cannot feed back into later evals.
+_timescale(bpy.data.actions["walk_chilled"], 1.5)
+_wc = bpy.data.actions["walk_chilled"]
+_wc_n = int(round(_wc.frame_range[1]))
+_HUNCH = (("spine_01", "X", -13), ("spine_02", "X", -10), ("spine_03", "X", -8),
+          ("neck_01", "X", -6), ("Head", "X", -4))
+_all_bones = [pb.name for pb in rig.pose.bones]
+_wc_snaps = [_capture(_wc, f, _all_bones) for f in range(_wc_n + 1)]
+_wc.name = "walk_chilled__src"
+_wc2 = bpy.data.actions.new("walk_chilled"); _wc2.use_fake_user = True
+rig.animation_data.action = _wc2
+for f, cap in enumerate(_wc_snaps):
+    _apply_capture(cap)
+    bpy.context.view_layer.update()
+    for b, ax, deg in _HUNCH:
+        _world_add(rig.pose.bones[b], ax, deg)
+    _key_bones(_all_bones, f)
+bpy.data.actions.remove(_wc)
+
+# work_swing: Sword_Attack stretched to 2.0s and the lunge damped toward idle so it reads as a
+# calm, grounded tool/axe chop rather than a fencing attack. Arm swing is kept.
+_ws = bpy.data.actions["work_swing"]
+_timescale(_ws, 48.0 / max(1e-6, _ws.frame_range[1]))
+_ws_n = 48
+_DAMP = [n for n in _all_bones if n.startswith(("thigh", "calf", "foot", "ball", "pelvis"))]
+_idle0 = _capture(bpy.data.actions["idle"], 0, _DAMP)
+_ws_snaps = [_capture(_ws, f, _all_bones) for f in range(_ws_n + 1)]
+_ws.name = "work_swing__src"
+_ws2 = bpy.data.actions.new("work_swing"); _ws2.use_fake_user = True
+rig.animation_data.action = _ws2
+for f, cap in enumerate(_ws_snaps):
+    _apply_capture(cap)
+    bpy.context.view_layer.update()
+    for n in _DAMP:
+        pb = rig.pose.bones[n]; pb.rotation_mode = "QUATERNION"
+        q0, loc0 = _idle0[n]
+        pb.rotation_quaternion = q0.slerp(pb.rotation_quaternion, 0.72)
+        pb.location = loc0.lerp(pb.location, 0.72)
+    _key_bones(_all_bones, f)
+bpy.data.actions.remove(_ws)
+
+# rest_sit: UAL Sitting_Idle_Loop, a log/stump-height sit (pelvis ~0.37 m), already a clean loop.
+bpy.data.actions["rest_sit"].use_fake_user = True
+
+# whistle: hand-keyed from idle (UAL has no whistle). Left hand (away from the right-hip lantern)
+# rises to the mouth, a short hold, and returns. 48f / 2.0s one-shot, starts and ends on idle frame 0.
+def _ik_arm(target, iters=30):
+    for _ in range(iters):
+        for bname in ("lowerarm_l", "upperarm_l"):
+            pb = rig.pose.bones[bname]
+            mw = rig.matrix_world @ pb.matrix
+            head = mw.to_translation()
+            ee = rig.matrix_world @ rig.pose.bones["hand_l"].tail
+            to_ee, to_tg = ee - head, target - head
+            if to_ee.length < 1e-6 or to_tg.length < 1e-6: continue
+            rot = to_ee.normalized().rotation_difference(to_tg.normalized())
+            if rot.angle > math.radians(20):
+                rot = Quaternion(rot.axis, math.radians(20))
+            R = rot.to_matrix().to_4x4()
+            pb.matrix = rig.matrix_world.inverted() @ (Matrix.Translation(head) @ R @ Matrix.Translation(-head) @ mw)
+        bpy.context.view_layer.update()
+
+_GESTURE = ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l",
+            "index_01_l", "index_02_l", "index_03_l",
+            "middle_01_l", "middle_02_l", "middle_03_l",
+            "ring_01_l", "ring_02_l", "ring_03_l",
+            "pinky_01_l", "pinky_02_l", "pinky_03_l",
+            "thumb_01_l", "thumb_02_l", "thumb_03_l",
+            "neck_01", "Head"]
+_all_bones = [pb.name for pb in rig.pose.bones]
+_idle_hold0 = _capture(bpy.data.actions["idle"], 0, _all_bones)
+_eval(bpy.data.actions["idle"], 0)
+_world_add(rig.pose.bones["clavicle_l"], "X", -12)
+_world_add(rig.pose.bones["Head"], "X", -8)          # chin slightly down
+_world_add(rig.pose.bones["Head"], "Z", 8)           # tilt toward the left hand
+_world_add(rig.pose.bones["neck_01"], "X", -4)
+mouth = (rig.matrix_world @ rig.pose.bones["Head"].head) + Vector((0.0, 0.09, -0.03))
+_ik_arm(mouth)
+# capture the live posed bones (do NOT re-evaluate idle — that would wipe the IK)
+_hold = {}
+for n in _GESTURE:
+    if n not in rig.pose.bones: continue
+    pb = rig.pose.bones[n]
+    _hold[n] = (pb.rotation_quaternion.copy(), pb.location.copy())
+
+def _env(f, n=48):
+    if f <= 16: return (f / 16) ** 2 * (3 - 2 * (f / 16))
+    if f >= 32: return ((48 - f) / 16) ** 2 * (3 - 2 * ((48 - f) / 16))
+    return 1.0
+
+wh = bpy.data.actions.new("whistle"); wh.use_fake_user = True
+rig.animation_data.action = wh
+for f in range(0, 49):
+    w = _env(f)
+    _apply_capture(_idle_hold0)
+    if w > 0:
+        for n, (q1, loc1) in _hold.items():
+            q0, loc0 = _idle_hold0[n]
+            pb = rig.pose.bones[n]; pb.rotation_mode = "QUATERNION"
+            pb.rotation_quaternion = q0.slerp(q1, w)
+            pb.location = loc0.lerp(loc1, w)
+    bpy.context.view_layer.update()
+    _key_bones(_all_bones, f)
+# attach the fcurves we just inserted to the whistle action (keyframe_insert uses the active action)
+wh.use_fake_user = True
+
+# socket swing on the new looping clips (idle/walk swing is already applied above and is left alone)
+add_swing(bpy.data.actions["walk_chilled"], "lantern_socket", lambda ph: [(X_, 6 * math.sin(ph - 0.6)), (Y_, 2 * math.sin(2 * ph))])
+add_swing(bpy.data.actions["walk_chilled"], "pack", lambda ph: [(X_, 0.8 * math.cos(2 * ph + 0.5))])
+add_swing(bpy.data.actions["rest_sit"], "lantern_socket", lambda ph: [(X_, 1.2 * math.sin(ph)), (Y_, 0.6 * math.sin(ph + 1.0))])
+print("[CC0] clips", ", ".join(f"{a.name}({int(round(a.frame_range[0]))}-{int(round(a.frame_range[1]))})" for a in bpy.data.actions))
+
 
 bake_ao(mesh, dist=0.12, strength=0.55, ground=True, rays=24)
 # lantern: separate rigid mesh child of the lantern_socket bone (no skin weights; hosts the OmniLight3D in Godot)
