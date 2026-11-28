@@ -1,0 +1,21 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/env_pine_tall.glb" id="1_model"]
+[ext_resource type="Script" path="res://scripts/props/MatteProp.gd" id="2_script"]
+
+[sub_resource type="CylinderShape3D" id="Cylinder_trunk"]
+height = 3.6
+radius = 0.5
+
+[node name="EnvPineTall" type="Node3D"]
+script = ExtResource("2_script")
+
+[node name="Visual" parent="." instance=ExtResource("1_model")]
+
+[node name="TrunkBody" type="StaticBody3D" parent="."]
+collision_layer = 4
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="TrunkBody"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.22, 1.8, -0.04)
+shape = SubResource("Cylinder_trunk")

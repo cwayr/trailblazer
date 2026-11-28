@@ -1,0 +1,20 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/char_dog.glb" id="1_model"]
+[ext_resource type="Script" path="res://scripts/characters/CharacterClipDriver.gd" id="2_script"]
+
+[sub_resource type="CapsuleShape3D" id="Capsule_actor"]
+radius = 0.24
+height = 0.62
+
+[node name="CharDog" type="Node3D"]
+script = ExtResource("2_script")
+idle_clip = "idle_sit"
+move_clip = "trot"
+authored_move_speed = 1.0
+
+[node name="Visual" parent="." instance=ExtResource("1_model")]
+
+[node name="ActorCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.31, 0)
+shape = SubResource("Capsule_actor")

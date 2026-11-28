@@ -1,0 +1,50 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/camp_leanto_timber.glb" id="1_model"]
+[ext_resource type="Script" path="res://scripts/props/LeanToProp.gd" id="2_script"]
+[ext_resource type="Script" path="res://scripts/building/ShelterHearth.gd" id="3_hearth"]
+
+[sub_resource type="BoxShape3D" id="Box_post"]
+size = Vector3(0.42, 2.45, 0.42)
+
+[sub_resource type="BoxShape3D" id="Box_sill"]
+size = Vector3(3.15, 0.5, 0.7)
+
+[sub_resource type="BoxShape3D" id="Box_shelter"]
+size = Vector3(2.4, 2.2, 2.4)
+
+[node name="CampLeantoTimber" type="Node3D"]
+script = ExtResource("2_script")
+
+[node name="Visual" parent="." instance=ExtResource("1_model")]
+
+[node name="FrameBody" type="StaticBody3D" parent="."]
+collision_layer = 4
+collision_mask = 0
+
+[node name="PostLeft" type="CollisionShape3D" parent="FrameBody"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 1.2, 0.35)
+shape = SubResource("Box_post")
+
+[node name="PostRight" type="CollisionShape3D" parent="FrameBody"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 1.2, 0.35)
+shape = SubResource("Box_post")
+
+[node name="BackSill" type="CollisionShape3D" parent="FrameBody"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, -2.05)
+shape = SubResource("Box_sill")
+
+[node name="ShelterZone" type="Area3D" parent="."]
+collision_layer = 32
+collision_mask = 8
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ShelterZone"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.1, -0.55)
+shape = SubResource("Box_shelter")
+
+[node name="Hearth" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.05, 0, 2.25)
+script = ExtResource("3_hearth")
+shelter_radius = 3.2
+shelter_name = "Timber Lean-To"
+is_leanto = true
