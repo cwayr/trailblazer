@@ -126,10 +126,9 @@ def bpos(n, tail=False):
     b = rig.data.bones[n]; return rig.matrix_world @ (b.tail_local if tail else b.head_local)
 print("[CC0] scale", S, "bounds", bounds(meshes))
 
-# ------------------------------------------------------------------ face: drop the brows, pull the hood brim down over the forehead (soft shadow, quieter expression)
+# ------------------------------------------------------------------ face: keep the Quaternius brows (Head-weighted, timber), pull the hood brim down over the forehead
 brow = next(o for o in meshes if "Eyebrows" in o.name)
 BROW_Z = sum(v.co.z for v in brow.data.vertices) / len(brow.data.vertices)
-meshes.remove(brow); bpy.data.objects.remove(brow, do_unlink=True)
 hood_o = next(o for o in meshes if "Head_Hood" in o.name)
 hy = sum(v.co.y for v in hood_o.data.vertices) / len(hood_o.data.vertices)
 BRIM_DROP, BRIM_FWD = float(os.environ.get("CC0_BRIM", "0.034")), 0.010
