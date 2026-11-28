@@ -240,7 +240,7 @@ def _set_uv(me, pal, spread=0.05):
             dv = ((p[b] - mn[b]) / size - 0.5) * spread
             uvl.data[li].uv = (cu + du, cv + dv)  # stays within +-0.025 UV (cell half-width 0.125)
 
-def bake_parts(parts, name, bones_of=None, ao_dist=0.5, ao_strength=0.5, ground_occluder=True):
+def bake_parts(parts, name, bones_of=None, ao_dist=0.5, ao_strength=0.5, ground_occluder=True, ao_rays=20):
     """Apply modifiers, set palette UVs/materials, join into one mesh in EXPORT, bake vertex AO."""
     dg = bpy.context.evaluated_depsgraph_get()
     baked = []
@@ -270,7 +270,7 @@ def bake_parts(parts, name, bones_of=None, ao_dist=0.5, ao_strength=0.5, ground_
     out.name = name; out.data.name = name
     # merge identical material slots
     _merge_material_slots(out)
-    bake_ao(out, ao_dist, ao_strength, ground_occluder)
+    bake_ao(out, ao_dist, ao_strength, ground_occluder, rays=ao_rays)
     return out
 
 def _merge_material_slots(ob):
@@ -576,3 +576,45 @@ def bake_action(arm_ob, name, frames, pose_fn):
 
 def smoothstep(a, b, x):
     t = max(0.0, min(1.0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
+
+def boundary_loops(bm):
+    """Ordered vertex loops along open boundary edges (e.g. a hood's face opening)."""
+    edges = [e for e in bm.edges if len(e.link_faces) == 1]
+    adj = {}
+    for e in edges:
+        a, b = e.verts; adj.setdefault(a, []).append(b); adj.setdefault(b, []).append(a)
+    seen = set(); loops = []
+    for start in adj:
+        if start in seen: continue
+        loop = [start]; seen.add(start); prev = None; cur = start
+        while True:
+            nxt = [v for v in adj[cur] if v is not prev and v not in seen]
+            if not nxt: break
+            prev, cur = cur, nxt[0]; loop.append(cur); seen.add(cur)
+        loops.append([v.co.copy() for v in loop])
+    return sorted(loops, key=len, reverse=True)
+
+def gauss_push(bm, center, direction, amount, radius, falloff_axes=(1, 1, 1)):
+    """Sculpt-style push: move verts near center along direction with a gaussian falloff."""
+    c = Vector(center); d = Vector(direction)
+    for v in bm.verts:
+        r = v.co - c; r = Vector((r.x * falloff_axes[0], r.y * falloff_axes[1], r.z * falloff_axes[2]))
+        w = math.exp(-(r.length / radius) ** 2)
+        if w > 1e-3: v.co += d * amount * w
+    return bm
+
+def spline(points, per=6, closed=False):
+    """Catmull-Rom resample so straps/cords bend like leather, not like kinked wire."""
+    P = [Vector(p) for p in points]
+    if closed and (P[0] - P[-1]).length < 1e-6: P = P[:-1]
+    n = len(P); out = []
+    segs = n if closed else n - 1
+    for i in range(segs):
+        p0 = P[(i - 1) % n] if closed else P[max(i - 1, 0)]
+        p1 = P[i % n]; p2 = P[(i + 1) % n]
+        p3 = P[(i + 2) % n] if closed else P[min(i + 2, n - 1)]
+        for k in range(per):
+            t = k / per; t2 = t * t; t3 = t2 * t
+            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3))
+    out.append(P[0] if closed else P[-1])
+    return out
