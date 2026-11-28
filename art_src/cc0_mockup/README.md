@@ -2,6 +2,7 @@
 
 Caleb approved v3 (commit `00e3d71`) as the game's ranger. It is exported as
 `assets/models/char_ranger.glb` (row in `docs/asset-manifest.md`, status `READY_FOR_INTEGRATION`).
+The official dog (`char_dog.glb`, approved v4) is documented in `dog/README.md`.
 
 The earlier procedural/code-built ranger is archived at `art_src/blend/char_ranger_codebuilt.blend`
 and `tools/blender/build_char_ranger_codebuilt.py` (previews: `../previews/preview_char_ranger_codebuilt.png`).
