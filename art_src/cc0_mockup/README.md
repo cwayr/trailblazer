@@ -1,21 +1,28 @@
-# char_ranger_cc0: CC0-base ranger mockup (not integrated)
+# Official `char_ranger`: CC0 Quaternius ranger
 
-A separate mockup for Caleb to compare against the code-built `char_ranger`. It is **not** in
-`docs/asset-manifest.md` and is not wired into any scene.
+Caleb approved v3 (commit `00e3d71`) as the game's ranger. It is exported as
+`assets/models/char_ranger.glb` (row in `docs/asset-manifest.md`, status `READY_FOR_INTEGRATION`).
 
-- Model: `assets/models/char_ranger_cc0.glb` · Source: `art_src/blend/char_ranger_cc0.blend`
-- Build: `CC0_SRC=<packs dir> blender -b --factory-startup -P tools/blender/build_char_ranger_cc0.py`
+The earlier procedural/code-built ranger is archived at `art_src/blend/char_ranger_codebuilt.blend`
+and `tools/blender/build_char_ranger_codebuilt.py` (previews: `../previews/preview_char_ranger_codebuilt.png`).
+
+- Model: `assets/models/char_ranger.glb` · Source: `art_src/blend/char_ranger.blend`
+- Build: `CC0_SRC=<packs dir> blender -b --factory-startup -P tools/blender/build_char_ranger.py`
   (third-party packs are not committed; download the free Standard versions from the URLs in `assets/LICENSES.md`)
-- Renders: `lineup_candidates.png` (bases at 1.5 m), `sheet_v1.png` (first mockup) and `sheet_refined.png` (after review refinements),
-  `../previews/preview_char_ranger_cc0.png` (4-view sheet), `hero_char_ranger_cc0.png` (v3, brows restored; `_v1.png` / `_v2.png` = earlier), `compare_cc0_v1_vs_v2.png`, `compare_cc0_v2_vs_v3_face.png` (face close-up, brows off vs on), `preview_char_ranger_cc0_v1.png`,
-  `compare_current_vs_cc0.png` (same lights, cameras, idle frame as the current ranger, `current/`).
+- Credits: `CREDITS.md` and `assets/LICENSES.md` (Quaternius Modular Character Outfits – Fantasy, Universal Base Characters, Universal Animation Library; all CC0 1.0)
+- Official 4-view: `../previews/preview_char_ranger.png`. Pose check: `../previews/posecheck_char_ranger.png`.
+- Approval-trail renders in this folder: `lineup_candidates.png`, `sheet_v1.png`, `sheet_refined.png`, `sheet_v3.png`,
+  `hero_char_ranger_cc0.png` (v3, brows restored; `_v1.png` / `_v2.png` = earlier), `compare_cc0_v1_vs_v2.png`,
+  `compare_cc0_v2_vs_v3_face.png` (face close-up, brows off vs on), `preview_char_ranger_cc0_v1.png`,
+  `compare_current_vs_cc0.png` (same lights as the archived code-built ranger, `current/`).
 
 ## Rig and clips (note for Trailblazer Dev)
+
 The base's own 65-bone humanoid skeleton (Quaternius / UE-style names) is kept, plus `pack` (child of `spine_03`)
 and `lantern_socket` (child of `pelvis`): **67 bones**. This breaks the locked 10–12-bone ranger contract in
 `docs/design-spec.md`; it was kept on purpose rather than flattening a good rig. Mapping to our 10-bone spec:
 
-| Spec bone | cc0 bone |
+| Spec bone | glb bone |
 |---|---|
 | root | root |
 | pelvis | pelvis |
@@ -26,10 +33,14 @@ and `lantern_socket` (child of `pelvis`): **67 bones**. This breaks the locked 1
 | pack | pack |
 | lantern_socket | lantern_socket |
 
-Clips: `idle` (Quaternius UAL Idle_Loop, 2.5 s) and `walk` (UAL Walk_Loop, 1.333 s, in place), both loop;
-set loop mode = Linear in Godot. Rest pose is the base's T-pose (so the rest-pose bounding box is 1.39 m wide).
+- **Clips present:** `idle` (Quaternius UAL Idle_Loop, 60 frames / 2.5 s) and `walk` (UAL Walk_Loop, 32 frames / 1.333 s, **in place**). Both loop; set loop mode = Linear in Godot.
+- **Clips not authored yet:** `walk_chilled`, `work_swing`, `whistle`, `rest_sit`.
+- **Rest pose** is the base's T-pose (arms outstretched), so the rest-pose bounding box is **1.389 × 0.527 × 1.500 m**. Play `idle` on import rather than leaving the bind/RESET pose on screen. In-game idle is narrower than 1.389 m.
+- **Facing:** +Y in Blender = **−Z in Godot**, matching `RangerController`.
+- **Lantern:** a separate rigid, skinless mesh named `lantern`, child of the `lantern_socket` joint (itself a child of `pelvis`). Parent the `#FFB35C` OmniLight3D to `lantern` or `lantern_socket` — do not skin a light to the body mesh. The socket already has a little swing in `idle` and `walk`.
+- **Import tips:** override surfaces with `matte_world` / `matte_iron` / `matte_flame`; set *Embedded Image Handling* to *Discard All Textures* (or Embed) so the embedded `master_palette` is not extracted as a duplicate PNG. Do not retarget with `SkeletonProfileHumanoid`. Scene roots are the skinned mesh `char_ranger` and the armature `char_ranger_rig`. 37,510 triangles total (body 35,402 + lantern 2,108).
 
-## Refinements after review (v2)
+## Refinements after review (v2 + v3 brows)
 - Hood + shoulder cape recoloured Oiled Linen `#C8B99B`; coat is Timber `#5C4A3B` (a cream coat merged with a linen hood, and a
   terracotta hood merged with the skin/bedroll swatch; try `CC0_HOOD=terracotta CC0_COAT=linen`). Pops against Mossy Sage and Cool Slate at -30°/16 m.
 - Bedroll is chunkier (r 6.6 cm, terracotta, coarse spiral). Shoulder straps, flap buckles and the belly strap are gone.
@@ -37,4 +48,4 @@ set loop mode = Linear in Godot. Rest pose is the base's T-pose (so the rest-pos
 - Lantern is a separate rigid, skinless mesh `lantern` parented to the `lantern_socket` bone (moved to a belt hook at the hip). Host the `#FFB35C` OmniLight3D there.
 - Hood brim lowered over the brow; facial detail reduced. Quaternius Superhero_Male eyebrows restored in v3 (Head-weighted, timber, sit ~3 cm under the brim).
 - Weights audited: no hand/finger verts carry thigh/pelvis weight; no skin verts weighted to `lantern_socket`.
-- Tris 49.8k → 36.5k total (body 34.4k + lantern 2.1k).
+- Tris 49.8k → 37,510 total (body 35,402 + lantern 2,108), including the restored brows.
