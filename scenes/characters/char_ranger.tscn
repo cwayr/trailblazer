@@ -1,0 +1,29 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/char_ranger.glb" id="1_model"]
+[ext_resource type="Script" path="res://scripts/characters/CharacterClipDriver.gd" id="2_script"]
+[ext_resource type="Script" path="res://scripts/utils/FlickerLight.gd" id="3_flicker"]
+
+[sub_resource type="CapsuleShape3D" id="Capsule_actor"]
+radius = 0.34
+height = 1.45
+
+[node name="CharRanger" type="Node3D"]
+script = ExtResource("2_script")
+idle_clip = "idle"
+move_clip = "walk"
+authored_move_speed = 0.95
+
+[node name="Visual" parent="." instance=ExtResource("1_model")]
+
+[node name="ActorCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.725, 0)
+shape = SubResource("Capsule_actor")
+
+[node name="HipLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.136, 0.62, -0.237)
+light_color = Color(1, 0.701961, 0.360784, 1)
+light_energy = 1.15
+omni_range = 7.5
+script = ExtResource("3_flicker")
+base_energy = 1.15

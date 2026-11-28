@@ -1,0 +1,42 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/island/BeautyCorner.gd" id="1_script"]
+[ext_resource type="PackedScene" path="res://scenes/props/camp_leanto_timber.tscn" id="2_leanto"]
+[ext_resource type="PackedScene" path="res://scenes/props/camp_lantern_iron.tscn" id="3_lantern"]
+[ext_resource type="PackedScene" path="res://scenes/props/env_pine_tall.tscn" id="4_pine"]
+[ext_resource type="PackedScene" path="res://scenes/props/env_boulder_cluster.tscn" id="5_boulder"]
+[ext_resource type="PackedScene" path="res://scenes/props/cross_stone_stepping.tscn" id="6_stones"]
+[ext_resource type="Script" path="res://scripts/player/RangerController.gd" id="7_ranger"]
+[ext_resource type="Script" path="res://scripts/dog/DogCompanion.gd" id="8_dog"]
+
+[node name="BeautyCorner" type="Node3D"]
+script = ExtResource("1_script")
+
+[node name="CampLeanto" parent="." instance=ExtResource("2_leanto")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.55)
+
+[node name="CampLantern" parent="." instance=ExtResource("3_lantern")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.2, 0, 1.15)
+
+[node name="PineNear" parent="." instance=ExtResource("4_pine")]
+transform = Transform3D(0.939693, 0, 0.34202, 0, 1, 0, -0.34202, 0, 0.939693, -3.5, 0, 0.2)
+
+[node name="PineFar" parent="." instance=ExtResource("4_pine")]
+transform = Transform3D(-0.866025, 0, -0.5, 0, 1, 0, 0.5, 0, -0.866025, 6.4, 0, -6.8)
+
+[node name="BoulderWest" parent="." instance=ExtResource("5_boulder")]
+transform = Transform3D(0.951057, 0, -0.309017, 0, 1, 0, 0.309017, 0, 0.951057, -5.2, 0, 4.4)
+
+[node name="BoulderEast" parent="." instance=ExtResource("5_boulder")]
+transform = Transform3D(0.819152, 0, 0.573576, 0, 1, 0, -0.573576, 0, 0.819152, 4, 0, -2.4)
+
+[node name="SteppingStones" parent="." instance=ExtResource("6_stones")]
+transform = Transform3D(0.848048, 0, -0.529919, 0, 1, 0, 0.529919, 0, 0.848048, -1.55, 0, 5.35)
+
+[node name="Ranger" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 0.2, 2.65)
+script = ExtResource("7_ranger")
+
+[node name="Dog" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.7, 0.2, 3.25)
+script = ExtResource("8_dog")

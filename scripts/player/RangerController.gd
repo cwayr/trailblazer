@@ -45,7 +45,14 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(42.0)
 
 	_build_collider_and_detectors()
-	_build_ranger_mesh()
+	var glb := CharacterClipDriver.attach_to_body(self, "res://scenes/characters/char_ranger.tscn")
+	if glb != null:
+		_visual_root = glb
+		var hip := glb.get_node_or_null("HipLight") as FlickerLight
+		if hip != null:
+			_hip_lantern = hip
+	else:
+		_build_ranger_mesh()
 
 func _build_collider_and_detectors() -> void:
 	var cshape := CollisionShape3D.new()
@@ -169,30 +176,35 @@ func _physics_process(delta: float) -> void:
 	velocity.z = lerpf(velocity.z, target_vel.z, 1.0 - exp(-12.0 * delta))
 	move_and_slide()
 
-	# Smooth facing rotation
+	# Facing stays on the visual root. Authored clips own bob and lean;
+	# the procedural stand-in still uses the old sway when no glTF is attached.
 	var horiz_vel := Vector2(velocity.x, velocity.z)
+	var authored := _visual_uses_clips()
 	if horiz_vel.length() > 0.25:
 		var target_yaw := atan2(-velocity.x, -velocity.z)
 		_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, target_yaw, 1.0 - exp(-11.0 * delta))
-		_walk_phase += delta * (8.5 if not is_chilled else 6.8)
-		_visual_root.position.y = absf(sin(_walk_phase)) * 0.09
-		_visual_root.rotation.z = sin(_walk_phase) * (0.06 if not is_chilled else 0.10)
+		if not authored:
+			_walk_phase += delta * (8.5 if not is_chilled else 6.8)
+			_visual_root.position.y = absf(sin(_walk_phase)) * 0.09
+			_visual_root.rotation.z = sin(_walk_phase) * (0.06 if not is_chilled else 0.10)
 		_step_timer -= delta
 		if _step_timer <= 0.0:
 			_step_timer = 0.36 if not is_chilled else 0.46
 			var kind := "water" if in_water else ("gravel" if (island_terrain != null and island_terrain.is_on_trail(global_position)) else "grass")
 			AudioSynth.play_one_shot(self, AudioSynth.get_footstep(kind), "SFX_Foley", -9.0, randf_range(0.92, 1.08))
-	else:
+	elif not authored:
 		_visual_root.position.y = lerpf(_visual_root.position.y, 0.0, 10.0 * delta)
-		# Subtle shiver when chilled while standing still
 		var shiver := sin(Time.get_ticks_msec() * 0.045) * 0.03 if is_chilled else 0.0
 		_visual_root.rotation.z = lerpf(_visual_root.rotation.z, shiver, 10.0 * delta)
 
-	if _swing_timer > 0.0:
+	if not authored:
+		if _swing_timer > 0.0:
+			_swing_timer = maxf(0.0, _swing_timer - delta)
+			_visual_root.rotation.x = sin((_swing_timer / 0.25) * PI) * 0.28
+		else:
+			_visual_root.rotation.x = lerpf(_visual_root.rotation.x, 0.0, 12.0 * delta)
+	elif _swing_timer > 0.0:
 		_swing_timer = maxf(0.0, _swing_timer - delta)
-		_visual_root.rotation.x = sin((_swing_timer / 0.25) * PI) * 0.28
-	else:
-		_visual_root.rotation.x = lerpf(_visual_root.rotation.x, 0.0, 12.0 * delta)
 
 	_update_warmth(delta)
 	_refresh_nearest_interactable()
@@ -207,7 +219,8 @@ func _update_warmth(delta: float) -> void:
 		warmth = maxf(0.0, warmth + weather_drain_rate * delta)
 
 	is_chilled = warmth < CHILLED_THRESHOLD
-	_hip_lantern.set_dim_multiplier(0.45 if is_chilled else 1.0)
+	if _hip_lantern != null:
+		_hip_lantern.set_dim_multiplier(0.45 if is_chilled else 1.0)
 
 	if absf(warmth - prev_warmth) > 0.01:
 		warmth_changed.emit(warmth, is_chilled)
@@ -218,6 +231,10 @@ func _update_warmth(delta: float) -> void:
 		if last_lit_hearth != null and is_instance_valid(last_lit_hearth):
 			respawn = last_lit_hearth.get_respawn_position()
 		warm_retreat_triggered.emit(respawn)
+
+func _visual_uses_clips() -> bool:
+	return _visual_root != null and bool(_visual_root.get("drives_authored_clips"))
+
 
 func complete_warm_retreat(respawn_pos: Vector3) -> void:
 	global_position = respawn_pos
