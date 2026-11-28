@@ -2,12 +2,30 @@
 
 Status values: `READY_FOR_INTEGRATION` | `NEEDS_FIX` | `INTEGRATED`
 
+Dimensions are the exported mesh bounds in meters: **W** = X, **D** = depth (Godot Z), **H** = height including the `0.05m` ground-embedding skirt where noted. Triangle counts are measured from the exported `.glb`. Previews are 4-view verification sheets (A exploration -30°, B build -50°, C close 3/4, D rainy dusk) with a 1.5m gray reference figure that is never exported.
+
 | Asset File | Category | Dimensions (W×D×H m) | Tris | Clips / Rig Notes | Status | Handoff / QA Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `env_pine_tall.glb` | Nature | — | — | Static | `TODO` | 12m tall, ~3.5m trunk clearance |
-| `env_boulder_cluster.glb` | Nature | — | — | Static | `TODO` | 2.5m tall coastal slate + moss cap |
-| `cross_stone_stepping.glb` | Crossing | — | — | Static | `TODO` | 3 flat irregular creek stones |
-| `camp_lantern_iron.glb` | Camp | — | — | Static | `TODO` | 2.1m dark wrought-iron crook post |
-| `camp_leanto_timber.glb` | Camp | — | — | Static | `TODO` | 2.6m tall × 3.5m wide + fire ring |
-| `char_ranger.glb` | Character | — | — | `idle`, `walk` | `TODO` | 1.5m calm ~5-head explorer |
-| `char_dog.glb` | Character | — | — | `idle_sit`, `trot` | `TODO` | 0.60m rust/cream coastal hound |
+| `env_pine_tall.glb` | Nature | 6.38 × 5.92 × 12.05 (12.00 above ground) | 17,524 | Static | `READY_FOR_INTEGRATION` | Preview: `art_src/previews/preview_env_pine_tall.png`. Origin = trunk base, not bbox center: the 5° lean puts the crown about 0.83m toward +X. Bare trunk up to 3.89m (lowest foliage). Surfaces: `matte_world` (trunk) + `matte_foliage` (needles, so wind sway can go on the foliage surface only). Suggested collider: `CylinderShape3D` r≈0.35, h≈3.5 at origin. |
+| `env_boulder_cluster.glb` | Nature | 3.14 × 2.07 × 2.55 (2.50 above ground) | 5,608 | Static | `READY_FOR_INTEGRATION` | Preview: `art_src/previews/preview_env_boulder_cluster.png`. Three dipping slate strata, two wedged side stones and grit pebbles. Moss shells drape over the crown and ledges. Surfaces: `matte_world` (slate) + `matte_foliage` (moss). Origin = bbox bottom-center. |
+| `cross_stone_stepping.glb` | Crossing | 2.36 × 0.75 × 0.21 (0.156 above ground) | 1,404 | Static | `READY_FOR_INTEGRATION` | Preview: `art_src/previews/preview_cross_stone_stepping.png`. Three chipped slate slabs (~0.7m each, ~0.2m thick including skirt) on a gentle curve with natural rotation. Single `matte_world` surface. Origin = bbox bottom-center. |
+| `camp_lantern_iron.glb` | Camp | 0.81 × 0.50 × 2.15 (2.10 above ground) | 7,664 | Static | `READY_FOR_INTEGRATION` | Preview: `art_src/previews/preview_camp_lantern_iron.png`. Origin = post base. The crook arm reaches +X, and the lantern hangs at local `(0.464, 1.587, 0.015)` in Godot space, which is the spot for the `#FFB35C` OmniLight3D. Surfaces: `matte_iron` (post, crook, cage), `matte_flame` (glass core, emissive), `matte_world` (slate footing chocks). |
+| `camp_leanto_timber.glb` | Camp | 3.52 × 4.84 × 2.65 (2.60 above ground) | 17,430 | Static | `READY_FOR_INTEGRATION` | Preview: `art_src/previews/preview_camp_leanto_timber.png`. Open front and hearth face +Z in Godot. The frame is 3.5m wide; depth includes the hearth ring about 1.4m in front of the posts. Includes forked post saddles, lashed crossbeam, 4 rafters, sagging linen tarp with valance, back sill, pegged corner cords, 10-stone hearth with kindling teepee, and a stacked firewood pile under the roof. Single `matte_world` surface. Origin = bbox bottom-center. |
+| `char_ranger.glb` | Character | 0.73 × 0.67 × 1.50 | 14,910 | `idle` (48f / 2.0s loop), `walk` (24f / 1.0s, one full stride, in place, ~0.95 m/s) · 10 bones: `root, pelvis, spine, head, arm_l, arm_r, leg_l, leg_r, pack, lantern_socket` | `READY_FOR_INTEGRATION` | Preview: `art_src/previews/preview_char_ranger.png`; pose check: `art_src/previews/posecheck_char_ranger.png`. Faces -Z in Godot, matching `RangerController`. About 5 heads tall: dark timber hood framing a limestone face, linen cloak with dark mantle, chunky ash pack with terracotta bedroll, iron hip lantern on `lantern_socket`. Walk has no side roll (pelvis yaw ±3°, bob 3.6cm). Last key equals first key in both clips, so set loop mode = Linear. Surfaces: `matte_world`, `matte_iron`, `matte_flame`. |
+| `char_dog.glb` | Character | 0.26 × 0.88 × 0.60 | 6,836 | `idle_sit` (48f / 2.0s loop), `trot` (24f / 1.0s = two diagonal-pair cycles, in place, ~1.0 m/s) · 10 bones: `root, body, head, ear_l, ear_r, tail, leg_fl, leg_fr, leg_bl, leg_br` | `READY_FOR_INTEGRATION` | Preview: `art_src/previews/preview_char_dog.png`; pose check: `art_src/previews/posecheck_char_dog.png`. Faces -Z in Godot. Stocky terracotta hound with cream bib, belly, muzzle, socks, paws and tail tip, dark nose and eyes, floppy ears on their own bones. Rest pose is standing; `idle_sit` lowers `root` 0.26m. Set loop mode = Linear on both clips. Surfaces: `matte_world`, `matte_iron` (nose and eyes). |
+
+## Pipeline Notes (Beauty Corner pack, Nov 2026)
+- **Sources:** `art_src/blend/<asset>.blend` (live modifier stack in `SOURCE`, baked export mesh in `EXPORT`, preview camera, lights and 1.5m reference in `PREVIEW_ONLY`). Rebuild everything with `tools/blender/build_all.sh` (Blender 4.2 LTS, headless). `art_src/` and `tools/` have a `.gdignore` so Godot skips them.
+- **Palette:** UVs collapse into the center ±0.025 UV of each cell of `assets/materials/master_palette.png` (4×4 grid of 16px cells). Exported samplers are `NEAREST`. Each `.glb` embeds the same 64×64 palette so it previews correctly in any viewer. In Godot, override surfaces with the matching `assets/materials/matte_*.tres` (surface material names already match: `matte_world`, `matte_foliage`, `matte_iron`, `matte_flame`). Also set the import option *Embedded Image Handling* to *Discard All Textures* or *Embed*, so Godot doesn't extract duplicate palette PNGs.
+- **Vertex AO:** Each mesh carries a baked `COLOR_0` crevice/contact AO (0.42–1.0 gray) for `matte_diorama.gdshader`'s `COLOR.rgb` multiplier.
+- **Validation:** All 7 files pass Khronos `gltf_validator` 2.0.0-dev.3.10 with 0 errors and 0 warnings. Bounds, tris, clips and joints were re-checked with `tools/blender/verify_glb.py`.
+
+### `master_palette.png` cell layout (col, row → hex)
+| row \ col | 0 | 1 | 2 | 3 |
+| :--- | :--- | :--- | :--- | :--- |
+| 0 | ash `#8C735B` | timber `#5C4A3B` | slate `#5A6573` | limestone `#D9D2C0` |
+| 1 | sage `#6E825E` | pine `#465945` | terracotta `#B86F58` | linen `#C8B99B` |
+| 2 | iron `#2E3238` | flame `#FFB35C` | dusk `#3F4D63` | cream `#EFE6D5` |
+| 3 | ash (dup) | slate (dup) | sage (dup) | iron (dup) |
+
+Cream `#EFE6D5` already exists in the atlas at (3, 2), so the PNG was not changed. It is not yet listed in the `design-spec.md` §2 palette table. The dog's cream fur depends on this cell, so it should be added to that table (flagged for Caleb).
