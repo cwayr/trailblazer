@@ -46,7 +46,11 @@ func _ready() -> void:
 	_shelter_detector.area_exited.connect(_on_shelter_exited)
 	add_child(_shelter_detector)
 
-	_build_dog_mesh()
+	var glb := CharacterClipDriver.attach_to_body(self, "res://scenes/characters/char_dog.tscn")
+	if glb != null:
+		_visual_root = glb
+	else:
+		_build_dog_mesh()
 
 func _build_dog_mesh() -> void:
 	# Chunky 0.65m high-contrast rust (#B86F58) & cream (#D9D2C0) dog
@@ -131,26 +135,35 @@ func _physics_process(delta: float) -> void:
 		velocity.z = lerpf(velocity.z, dir.z * spd, 10.0 * delta)
 		var target_yaw := atan2(-dir.x, -dir.z)
 		_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, target_yaw, 12.0 * delta)
-		_trot_phase += delta * 13.0
-		_visual_root.position.y = absf(sin(_trot_phase)) * 0.11
+		if not _visual_uses_clips():
+			_trot_phase += delta * 13.0
+			_visual_root.position.y = absf(sin(_trot_phase)) * 0.11
 	else:
 		velocity.x = lerpf(velocity.x, 0.0, 10.0 * delta)
 		velocity.z = lerpf(velocity.z, 0.0, 10.0 * delta)
-		_visual_root.position.y = lerpf(_visual_root.position.y, 0.0, 10.0 * delta)
+		if not _visual_uses_clips():
+			_visual_root.position.y = lerpf(_visual_root.position.y, 0.0, 10.0 * delta)
 
 	move_and_slide()
 
-	# Happy tail wag
-	_tail_node.rotation.z = sin(Time.get_ticks_msec() * 0.016) * 0.45
+	if _tail_node != null:
+		_tail_node.rotation.z = sin(Time.get_ticks_msec() * 0.016) * 0.45
 
-	# Quick shake-dry bounce when entering shelter out of the rain
+	# Quick shake-dry bounce when entering shelter out of the rain.
+	# Authored clips keep their own spine, so only the scale punch is applied.
 	if _shake_timer > 0.0:
 		_shake_timer = maxf(0.0, _shake_timer - delta)
-		_visual_root.rotation.z = sin(_shake_timer * 48.0) * 0.28
+		if not _visual_uses_clips():
+			_visual_root.rotation.z = sin(_shake_timer * 48.0) * 0.28
 		_visual_root.scale = Vector3(1.06, 0.94, 1.06)
 	else:
-		_visual_root.rotation.z = lerpf(_visual_root.rotation.z, 0.0, 12.0 * delta)
+		if not _visual_uses_clips():
+			_visual_root.rotation.z = lerpf(_visual_root.rotation.z, 0.0, 12.0 * delta)
 		_visual_root.scale = _visual_root.scale.lerp(Vector3.ONE, 12.0 * delta)
+
+func _visual_uses_clips() -> bool:
+	return _visual_root != null and bool(_visual_root.get("drives_authored_clips"))
+
 
 func _on_shelter_entered(_area: Area3D) -> void:
 	_in_shelter = true

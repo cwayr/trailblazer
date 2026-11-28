@@ -7,6 +7,10 @@ extends Node3D
 @export var zoom_step: float = 1.4
 @export var min_distance: float = 10.0
 @export var max_distance: float = 22.0
+@export var explore_pitch_deg: float = -40.0
+@export var explore_distance: float = 14.0
+@export var build_pitch_deg: float = -55.0
+@export var build_distance: float = 20.0
 
 var camera: Camera3D
 var camera_attributes: CameraAttributesPractical
@@ -21,6 +25,9 @@ var _is_orbiting: bool = false
 var _mode_tween: Tween
 
 func _ready() -> void:
+	pitch_deg = explore_pitch_deg
+	distance = explore_distance
+	_saved_explore_distance = explore_distance
 	if not target_path.is_empty():
 		target = get_node_or_null(target_path)
 
@@ -59,10 +66,10 @@ func set_build_mode(enabled: bool) -> void:
 	_mode_tween = create_tween().set_parallel(true)
 	if enabled:
 		_saved_explore_distance = distance
-		_mode_tween.tween_property(self, "pitch_deg", -55.0, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		_mode_tween.tween_property(self, "distance", 20.0, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_mode_tween.tween_property(self, "pitch_deg", build_pitch_deg, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_mode_tween.tween_property(self, "distance", build_distance, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	else:
-		_mode_tween.tween_property(self, "pitch_deg", -40.0, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_mode_tween.tween_property(self, "pitch_deg", explore_pitch_deg, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		_mode_tween.tween_property(self, "distance", _saved_explore_distance, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func _unhandled_input(event: InputEvent) -> void:
