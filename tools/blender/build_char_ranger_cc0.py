@@ -23,6 +23,8 @@ UAL = f"{SRC}/quat_ual/Universal Animation Library[Standard]/Unreal-Godot/UAL1_S
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 SKIN = os.environ.get("CC0_SKIN", "terracotta")
 HEAD_SCALE = float(os.environ.get("CC0_HEAD", "1.25"))
+HOODPAL = os.environ.get("CC0_HOOD", "linen")        # hood + shoulder cape swatch (linen | terracotta)
+COATPAL = os.environ.get("CC0_COAT", "timber")
 sc = reset_scene(); sc.render.fps = 24; seed(41)
 
 def imp(path):
@@ -76,6 +78,26 @@ def head_scale(o, k):
         w = sum(g.weight for g in v.groups if g.group == gH) + 0.5 * sum(g.weight for g in v.groups if g.group == gN)
         w = min(1.0, w)
         if w > 0: v.co = piv + (v.co - piv) * (1 + (k - 1) * w)
+def drop_small_islands(o, min_faces):
+    """Delete tiny disconnected shells (rivets, buckles, toggles): visual noise at game distance and a big share of the tris."""
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); seen = set(); kill = []
+    for f in bm.faces:
+        if f.index in seen: continue
+        st = [f]; seen.add(f.index); isl = []
+        while st:
+            c = st.pop(); isl.append(c)
+            for e in c.edges:
+                for g in e.link_faces:
+                    if g.index not in seen: seen.add(g.index); st.append(g)
+        if len(isl) < min_faces: kill += isl
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+    return len(kill)
+ISL_MIN = {"Arms_Bracer": 40, "Feet_Boots": 40, "_Body": 30, "Belt": 30}
+for o in meshes:
+    for k, n in ISL_MIN.items():
+        if k in o.name: print("[CC0] dropped", drop_small_islands(o, n), "faces from", o.name)
 for o in meshes: head_scale(o, HEAD_SCALE)
 
 # ------------------------------------------------------------------ normalise: face +Y (Godot -Z), soles on z=0, 1.5 m, transforms applied
@@ -104,6 +126,20 @@ def bpos(n, tail=False):
     b = rig.data.bones[n]; return rig.matrix_world @ (b.tail_local if tail else b.head_local)
 print("[CC0] scale", S, "bounds", bounds(meshes))
 
+# ------------------------------------------------------------------ face: drop the brows, pull the hood brim down over the forehead (soft shadow, quieter expression)
+brow = next(o for o in meshes if "Eyebrows" in o.name)
+BROW_Z = sum(v.co.z for v in brow.data.vertices) / len(brow.data.vertices)
+meshes.remove(brow); bpy.data.objects.remove(brow, do_unlink=True)
+hood_o = next(o for o in meshes if "Head_Hood" in o.name)
+hy = sum(v.co.y for v in hood_o.data.vertices) / len(hood_o.data.vertices)
+BRIM_DROP, BRIM_FWD = float(os.environ.get("CC0_BRIM", "0.034")), 0.010
+for v in hood_o.data.vertices:
+    w = smoothstep(BROW_Z + 0.20, BROW_Z + 0.045, v.co.z) * smoothstep(hy + 0.02, hy + 0.09, v.co.y) * (1 - smoothstep(0.075, 0.13, abs(v.co.x)))
+    if w > 0 and v.co.z > BROW_Z - 0.01:
+        v.co.z -= BRIM_DROP * w; v.co.y += BRIM_FWD * w
+hood_o.data.update()
+print("[CC0] brow z", BROW_Z, "hood mean y", hy)
+
 # ------------------------------------------------------------------ palette recolour: classify each face by the base texture, collapse UVs to palette cells
 _px = {}
 def tex_pixels(mat):
@@ -126,7 +162,7 @@ def klass(rgb):
 # part -> class -> palette swatch
 BASE = {"metal": "iron", "dark": "timber", "green_light": "sage", "green_dark": "pine", "brown_light": "ash", "brown_dark": "timber"}
 MAP = {
-    "Head_Hood": {**BASE, "green_light": "timber", "green_dark": "timber", "brown_light": "timber"},
+    "Head_Hood": {k: HOODPAL for k in BASE},
     "Body": {**BASE, "green_dark": "sage"},
     "Arms": {**BASE, "green_dark": "sage"},
     "Arms_Bracer": {**BASE, "green_light": "timber", "green_dark": "timber"},
@@ -232,8 +268,8 @@ def hit_r(tree, theta, z, default=0.12):
     return (loc - c).length
 
 # ------------------------------------------------------------------ cloak: hangs from the shoulders behind the arms, hugs the back
-CL_TOP = Z_NECK - 0.015            # tucked under the mantle
-CL_HEM = P("calf_l").z - 0.03      # just below the knee
+CL_TOP = Z_NECK - 0.06             # tucked well under the mantle
+CL_HEM = P("thigh_l").z - 0.17      # tunic length: mid-thigh, well clear of the knees
 NA, NZ = 24, 32
 def cl_span(t): return math.radians(74 + 14 * t)
 ZS = [CL_TOP + (CL_HEM - CL_TOP) * (j / (NZ - 1)) for j in range(NZ)]
@@ -274,7 +310,7 @@ APARTS = []
 def apart(name, bm, pal, bone, bevel=0.012, solidify=None):
     ob = new_obj(name, bm, pal); ob["bone"] = "__fn__"; ob["wfn"] = name
     stack(ob, bevel=bevel, solidify=solidify); APARTS.append((ob, bone)); return ob
-apart("cloak", cloak, "linen", cloak_w, solidify=0.012)
+apart("cloak", cloak, COATPAL, cloak_w, solidify=0.012)
 
 # ------------------------------------------------------------------ mantle: short timber capelet over the shoulders, V-open at the front
 MT_TOP = HOOD_ZMIN + 0.03
@@ -296,7 +332,7 @@ mrings = []
 for j in range(MZ):
     t = j / (MZ - 1); z = MZS[j]; c = center_at(z); ring = []
     for i, th in enumerate(MTH[j]):
-        off = 0.02 + 0.016 * t + 0.016 * t * t
+        off = 0.034 + 0.016 * t + 0.016 * t * t
         fold = (0.002 + 0.008 * t) * math.sin(9 * th + 0.4)
         r = SM[j][i] + off + max(0, fold)
         hem = (0.022 * math.sin(3 * th + 0.9) + 0.012 * math.sin(7 * th) - 0.015 * math.cos(th)) * t ** 2
@@ -311,7 +347,7 @@ def mantle_w(co):
     d = {"spine_03": 1 - k}
     d["upperarm_l" if side_l else "upperarm_r"] = k
     return d
-apart("mantle", mantle, "timber", mantle_w, solidify=0.012)
+apart("mantle", mantle, HOODPAL, mantle_w, solidify=0.012)
 # iron clasp where the mantle closes at the throat
 cl_c = center_at(MT_TOP - 0.025); cl_r = hit_r(WITHARMS, math.pi, MT_TOP - 0.025) + 0.03
 clasp = blob(Vector((cl_c.x, cl_c.y + cl_r, MT_TOP - 0.025)), (0.016, 0.008, 0.016), subdiv=2, lump=0.05)
@@ -345,38 +381,24 @@ for sx in (-0.07, 0.07):
     pth = [(PK_X + sx, PK_Y + PK_D * 0.7, PK_TOP + 0.024), (PK_X + sx, PK_Y - PK_D * 0.6, PK_TOP + 0.024), (PK_X + sx, PK_Y - PK_D - 0.012, PK_TOP - 0.03),
            (PK_X + sx, PK_Y - PK_D - 0.014, PK_TOP - 0.10), (PK_X + sx, PK_Y - PK_D - 0.011, PK_TOP - 0.15)]
     apart(f"flapstrap_{sx}", tube(spline(pth, 5), 0.008, n=5, flatten=(1.8, 0.55)), "timber", lambda co: {"pack": 1.0}, bevel=0.004)
-    bk = lathe(lambda t: (0.013, 0.011), [(1.0, -0.003), (1.0, 0.003)], n=8, top_fan=False)
-    transform(bk, Matrix.Translation((PK_X + sx, PK_Y - PK_D - 0.016, PK_TOP - 0.115)) @ Matrix.Rotation(math.radians(90), 4, "X"))
-    apart(f"flapbuckle_{sx}", bk, "iron", lambda co: {"pack": 1.0}, bevel=0.002, solidify=0.004)
 # bedroll on top of the flap
-RR = 0.05; RZ = PK_TOP + 0.022 + RR - 0.006; RL = PK_W + 0.045
+RR = 0.066; RZ = PK_TOP + 0.022 + RR - 0.006; RL = PK_W + 0.055
 bed = [(PK_X - RL, PK_Y + 0.004, RZ + 0.004), (PK_X - RL / 3, PK_Y, RZ - 0.003), (PK_X + RL / 3, PK_Y + 0.002, RZ - 0.004), (PK_X + RL, PK_Y - 0.003, RZ + 0.003)]
 apart("bedroll", tube(bed, RR, n=14, jitter=0.02, radius_fn=lambda s, th: RR * (1 - 0.06 * (abs(s - 0.5) * 2) ** 4)), "terracotta", lambda co: {"pack": 1.0}, bevel=0.01)
 for ex in (-1, 1):
-    sp = [Vector((PK_X + ex * (RL + 0.004), PK_Y + math.cos(a) * r, RZ + math.sin(a) * r)) for a, r in [(k * 0.5, 0.008 + 0.036 * k / 30) for k in range(31)]]
-    apart(f"bed_spiral_{ex}", tube(sp, 0.003, n=4), "timber", lambda co: {"pack": 1.0}, bevel=0.002)
+    sp = [Vector((PK_X + ex * (RL + 0.004), PK_Y + math.cos(a) * r, RZ + math.sin(a) * r)) for a, r in [(k * 0.5, 0.010 + 0.048 * k / 30) for k in range(31)]]
+    apart(f"bed_spiral_{ex}", tube(sp, 0.004, n=4), "timber", lambda co: {"pack": 1.0}, bevel=0.002)
 for sx in (-0.095, 0.085):   # two lash straps: over the roll, down the pack's back and front, snug
     lp = [Vector((PK_X + sx, PK_Y + math.cos(math.pi * k / 10) * (RR + 0.003), RZ + math.sin(math.pi * k / 10) * (RR + 0.003))) for k in range(11)]
     lp += [Vector((PK_X + sx, PK_Y - PK_D - 0.004, RZ - RR - 0.01)), Vector((PK_X + sx, PK_Y - PK_D - 0.006, PK_TOP - 0.07)),
            Vector((PK_X + sx, PK_Y - PK_D + 0.01, PK_TOP - 0.085)), Vector((PK_X + sx, PK_Y + PK_D - 0.01, PK_TOP - 0.085)),
            Vector((PK_X + sx, PK_Y + PK_D + 0.002, PK_TOP - 0.07)), Vector((PK_X + sx, PK_Y + PK_D + 0.002, RZ - RR - 0.01))]
     apart(f"bedlash_{sx}", tube(lp + [lp[0]], 0.0075, n=5, cap=False, flatten=(1.9, 0.6)), "timber", lambda co: {"pack": 1.0}, bevel=0.003)
-# shoulder straps: from the pack top over the mantle, down the chest, back under the arm to the pack base
-for side in (-1, 1):
-    sx = side * 0.085
-    def surf(th, z, extra, tree=WITHARMS):
-        c = center_at(z); r = hit_r(tree, th, z) + extra
-        return Vector((c.x + math.sin(th) * r, c.y - math.cos(th) * r, z))
-    zt = MT_TOP - 0.01
-    pts = [Vector((PK_X + sx * 0.9, PK_Y + PK_D * 0.5, PK_TOP - 0.01))]
-    pts += [surf(side * a, z, 0.03 + 0.012 * (1 - abs(a - 1.6) / 1.6)) for a, z in ((0.55, zt - 0.005), (1.15, zt + 0.0), (2.25, zt - 0.02), (2.62, zt - 0.08), (2.72, Z_SP3 - 0.02))]
-    pts += [surf(side * a, z, 0.016, TORSO) for a, z in ((2.62, Z_SP3 - 0.10), (2.15, Z_SP3 - 0.15), (1.62, Z_SP3 - 0.17))]
-    pts += [cloak_pt(side * u, PK_BOT + 0.07, 0.008) for u in (0.98, 0.8)]
-    pts += [Vector((PK_X + side * (PK_W + 0.002), PK_Y + PK_D * 0.4, PK_BOT + 0.05))]
-    def strap_w(co, side=side):
-        return {"spine_03": smoothstep(Z_SP1, Z_SP3, co.z), "spine_02": 1 - smoothstep(Z_SP1, Z_SP3, co.z)}
-    apart(f"strap_{side}", tube(spline(pts, 6), 0.012, n=5, flatten=(1.7, 0.5)), "ash", strap_w, bevel=0.004)
+# (shoulder straps removed: they read as a loose belly strap and tangled with the mantle; the pack sits under the cape)
 
+LANT = []
+def lpart(name, bm, pal, bone, bevel=0.003):
+    ob = new_obj(name, bm, pal); stack(ob, bevel=bevel); LANT.append(ob); return ob
 # ------------------------------------------------------------------ hip lantern: iron S-hook on the belt (right hip, a touch forward), small caged lantern
 HK_TH = math.radians(132)          # angle from the back toward the right-front
 hc = center_at(BELT_Z); hr = hit_r(TORSO, HK_TH, BELT_Z)
@@ -386,18 +408,18 @@ LT = BELT_Z - 0.075                # lantern roof top
 LC = hook_base + outw * 0.045; LC.z = 0
 hook = [hook_base + Vector((0, 0, 0.02)), hook_base + outw * 0.012 + Vector((0, 0, 0.032)), hook_base + outw * 0.026 + Vector((0, 0, 0.018)),
         hook_base + outw * 0.03 + Vector((0, 0, -0.012)), Vector((LC.x, LC.y, LT + 0.034)), Vector((LC.x, LC.y, LT + 0.022))]
-apart("hip_hook", tube(spline(hook, 5), 0.0042, n=5), "iron", lambda co: {"lantern_socket": 1.0}, bevel=0.002)
+lpart("hip_hook", tube(spline(hook, 5), 0.0042, n=5), "iron", None, bevel=0.002)
 bail = [Vector((LC.x - 0.022 * math.cos(math.pi * k / 8), LC.y, LT - 0.004 + 0.032 * math.sin(math.pi * k / 8))) for k in range(9)]
-apart("hip_bail", tube(bail, 0.0028, n=4), "iron", lambda co: {"lantern_socket": 1.0}, bevel=0.0015)
+lpart("hip_bail", tube(bail, 0.0028, n=4), "iron", None, bevel=0.0015)
 sq45 = Matrix.Translation((LC.x, LC.y, 0)) @ Matrix.Rotation(math.radians(45), 4, "Z") @ Matrix.Translation((-LC.x, -LC.y, 0))
 r_ = lathe(lambda t: (0.036, 0.036), [(1.0, LT - 0.028), (0.95, LT - 0.022), (0.45, LT - 0.006), (0.15, LT, (0, 0), LT + 0.004)], n=4, center=(LC.x, LC.y, 0)); transform(r_, sq45)
-apart("hip_lantern_roof", r_, "iron", lambda co: {"lantern_socket": 1.0}, bevel=0.003)
+lpart("hip_lantern_roof", r_, "iron", None, bevel=0.003)
 b_ = lathe(lambda t: (0.032, 0.032), [(0.9, LT - 0.112), (1.0, LT - 0.108), (1.0, LT - 0.098)], n=4, center=(LC.x, LC.y, 0), top_fan=False); transform(b_, sq45)
-apart("hip_lantern_base", b_, "iron", lambda co: {"lantern_socket": 1.0}, bevel=0.003)
+lpart("hip_lantern_base", b_, "iron", None, bevel=0.003)
 for k in range(4):
     a = math.radians(45 + 90 * k)
-    apart(f"hip_bar_{k}", tube([(LC.x + math.cos(a) * 0.028, LC.y + math.sin(a) * 0.028, LT - 0.103), (LC.x + math.cos(a) * 0.027, LC.y + math.sin(a) * 0.027, LT - 0.026)], 0.0038, n=4), "iron", lambda co: {"lantern_socket": 1.0}, bevel=0.0015)
-apart("hip_glass", lathe(lambda t: (0.022, 0.022), [(1.0, LT - 0.1), (1.0, LT - 0.036), (0.4, LT - 0.03, (0, 0), LT - 0.028)], n=8, center=(LC.x, LC.y, 0)), "flame", lambda co: {"lantern_socket": 1.0}, bevel=0.003)
+    lpart(f"hip_bar_{k}", tube([(LC.x + math.cos(a) * 0.028, LC.y + math.sin(a) * 0.028, LT - 0.103), (LC.x + math.cos(a) * 0.027, LC.y + math.sin(a) * 0.027, LT - 0.026)], 0.0038, n=4), "iron", None, bevel=0.0015)
+lpart("hip_glass", lathe(lambda t: (0.022, 0.022), [(1.0, LT - 0.1), (1.0, LT - 0.036), (0.4, LT - 0.03, (0, 0), LT - 0.028)], n=8, center=(LC.x, LC.y, 0)), "flame", None, bevel=0.003)
 
 # ------------------------------------------------------------------ extra bones for Trailblazer Dev's sockets: pack (child of spine_03), lantern_socket (child of pelvis)
 def rest_of(p, parent):
@@ -406,7 +428,7 @@ bpy.ops.object.select_all(action="DESELECT"); bpy.context.view_layer.objects.act
 bpy.ops.object.mode_set(mode="EDIT")
 eb = rig.data.edit_bones.new("pack"); eb.head = rest_of(Vector((PK_X, PK_Y, PK_BOT)), "spine_03"); eb.tail = rest_of(Vector((PK_X, PK_Y, PK_TOP)), "spine_03")
 eb.parent = rig.data.edit_bones["spine_03"]
-eb = rig.data.edit_bones.new("lantern_socket"); eb.head = rest_of(Vector((LC.x, LC.y, LT + 0.03)), "pelvis"); eb.tail = rest_of(Vector((LC.x, LC.y, LT - 0.1)), "pelvis")
+eb = rig.data.edit_bones.new("lantern_socket"); eb.head = rest_of(hook_base + Vector((0, 0, 0.012)), "pelvis"); eb.tail = rest_of(Vector((LC.x, LC.y, LT - 0.1)), "pelvis")
 eb.parent = rig.data.edit_bones["pelvis"]
 bpy.ops.object.mode_set(mode="OBJECT")
 DEF["pack"] = DEF["spine_03"]; DEF["lantern_socket"] = DEF["pelvis"]
@@ -422,8 +444,10 @@ for v in acc.data.vertices:
     for n, w in ws:
         Mx = Mx + DEF[n] * (w / tot)
     v.co = Mx.inverted() @ v.co
-for o in list(col("SOURCE").objects): bpy.data.objects.remove(o, do_unlink=True)
 ACC.append(acc)
+lant = bake_parts(LANT, "lantern", bones_of=None, ao_rays=8)
+for v in lant.data.vertices: v.co = DEF["pelvis"].inverted() @ v.co     # idle-pose placement -> rest space (rigid, no skin weights)
+for o in list(col("SOURCE").objects): bpy.data.objects.remove(o, do_unlink=True)
 sc.frame_set(0)
 
 
@@ -462,13 +486,19 @@ add_swing(bpy.data.actions["walk"], "pack", lambda ph: [(X_, 1.2 * math.cos(2 * 
 add_swing(bpy.data.actions["idle"], "lantern_socket", lambda ph: [(X_, 1.5 * math.sin(ph)), (Y_, 0.8 * math.sin(ph + 1.0))])
 
 bake_ao(mesh, dist=0.12, strength=0.55, ground=True, rays=24)
+# lantern: separate rigid mesh child of the lantern_socket bone (no skin weights; hosts the OmniLight3D in Godot)
+lant.name = "lantern"; lant.data.name = "lantern"
+lant.parent = rig; lant.parent_type = "BONE"; lant.parent_bone = "lantern_socket"
+_b = rig.data.bones["lantern_socket"]
+lant.matrix_parent_inverse = (rig.matrix_world @ _b.matrix_local @ Matrix.Translation((0, _b.length, 0))).inverted()
+lant.matrix_basis = Matrix.Identity(4)
 rig.animation_data_create(); rig.animation_data.action = bpy.data.actions["idle"]
 sc.frame_start, sc.frame_end = 0, int(bpy.data.actions["idle"].frame_range[1])
 sc.frame_set(0)
 bpy.data.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
 report(ASSET, mesh, extra=f"bones={len(rig.data.bones)} clips={','.join(a.name for a in bpy.data.actions)} scale={S:.4f}")
 save_blend(ASSET)
-export_glb(ASSET, [rig, mesh])
+export_glb(ASSET, [rig, mesh, lant])
 
 if "--no-render" not in ARGS:
     import cc0_render as R

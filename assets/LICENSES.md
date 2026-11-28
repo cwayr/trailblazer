@@ -5,6 +5,6 @@ Original, in-house assets built by the `tools/blender/build_*.py` scripts are no
 
 | Path | Source URL | Author | License | Attribution needed | Date |
 |---|---|---|---|---|---|
-| assets/models/char_ranger_cc0.glb (mockup, derivative) | https://quaternius.itch.io/modular-character-outfits-fantasy (Male_Ranger outfit, Standard/free version) · https://quaternius.com/packs/universalbasecharacters.html (Superhero_Male head, eyes, brows) · https://quaternius.itch.io/universal-animation-library (Idle_Loop, Walk_Loop) | Quaternius | CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) | no (credit optional; we credit anyway in `CREDITS.md`) | 2026-11-28 |
+| assets/models/char_ranger_cc0.glb (mockup, derivative) | https://quaternius.itch.io/modular-character-outfits-fantasy (Male_Ranger outfit, Standard/free version) · https://quaternius.com/packs/universalbasecharacters.html (Superhero_Male head, eyes) · https://quaternius.itch.io/universal-animation-library (Idle_Loop, Walk_Loop) | Quaternius | CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) | no (credit optional; we credit anyway in `CREDITS.md`) | 2026-11-28 |
 
 Original license files: `art_src/cc0_mockup/licenses/`.
