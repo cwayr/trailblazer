@@ -7,7 +7,7 @@ Input (CC0, not committed; set CC0_SRC to the folder holding polypizza/Husky.glb
 
 blender -b --factory-startup -P tools/blender/build_char_dog_cc0.py [-- --no-render]
 Env: DOG_COAT (ash|timber), DOG_TAG (render tag under art_src/cc0_mockup/dog/), DOG_SMOOTH (subsurf|flat), DOG_SCALE,
-     DOG_EAR_FOLD, DOG_TAIL_DROP, DOG_LEG_W, DOG_SIT_DROP, DOG_SIT_PITCH, DOG_SCARF_T, DOG_SCARF_FLAT
+     DOG_EAR_LEN/W/THK/TH0/TH1/POW, DOG_TAIL_DROP, DOG_LEG_W, DOG_SIT_DROP, DOG_SIT_PITCH, DOG_SCARF_T, DOG_SCARF_FLAT
 Dev flags: -- --probe (static look sheet), -- --poses (quick clip sheet)
 """
 import sys, os, math
@@ -23,10 +23,9 @@ ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 COAT = os.environ.get("DOG_COAT", "ash")
 SMOOTH = os.environ.get("DOG_SMOOTH", "subsurf")
 TAG = os.environ.get("DOG_TAG", "iter")
-WITHERS_SCALE = float(os.environ.get("DOG_SCALE", "0.25"))     # source units -> metres
-EAR_FOLD = float(os.environ.get("DOG_EAR_FOLD", "118"))
+WITHERS_SCALE = float(os.environ.get("DOG_SCALE", "0.24"))     # source units -> metres
 TAIL_DROP = float(os.environ.get("DOG_TAIL_DROP", "112"))
-LEG_W = float(os.environ.get("DOG_LEG_W", "1.38"))
+LEG_W = float(os.environ.get("DOG_LEG_W", "1.58"))
 sc = reset_scene(); sc.render.fps = 24; seed(52)
 bpy.context.preferences.filepaths.save_version = 0
 
@@ -90,19 +89,24 @@ for v in body.data.vertices:
     wt = wsum(v, lambda n: n in ("Back", "Torso", "Torso2", "Torso3", "Neck1"))
     if wt > 0: v.co.x *= 1 + 0.12 * min(1, wt)
     wl = wsum(v, lambda n: "Leg" in n or "Shoulder" in n or n.startswith(("FF", "IK")))
-    if wl > 0.5:
-        # thicken each leg around its own vertical axis (pick the bone with the largest weight)
+    if wl > 0.3:
+        # thicken radially about the bone's own segment (head -> next joint), so hocks and paws are not stretched along Y
         g = max(v.groups, key=lambda g: g.weight); n = gi[g.group]
-        c = bpos(n)
-        v.co.x = c.x + (v.co.x - c.x) * LEG_W; v.co.y = c.y + (v.co.y - c.y) * (1 + (LEG_W - 1) * 0.7)
+        bn_ = rig.data.bones[n]; A_ = bpos(n)
+        kids = [c for c in bn_.children if ("Leg" in c.name and "IK" not in c.name) or c.name.startswith("FF")]
+        B_ = (rig.matrix_world @ kids[0].head_local) if kids else bpos(n, True)
+        ax_ = B_ - A_
+        if ax_.length < 1e-4: ax_ = Vector((0, 0, -1))
+        L2_ = ax_.length_squared; tt = max(0.0, min(1.0, (v.co - A_).dot(ax_) / L2_)); c_ = A_ + ax_ * tt
+        d_ = v.co - c_; d_par = ax_.normalized() * d_.dot(ax_.normalized()); d_perp = d_ - d_par
+        k = LEG_W * (1.06 if ("Upper" in n or n.startswith("BackLeg")) else 1.0)
+        k *= (1.06 if n.startswith(("FF", "IK")) else 1.0) * (1.05 if ("Lower" in n and n.startswith("Back")) else 1.0)
+        if "Shoulder" in n: k = 1 + (LEG_W - 1) * 0.35        # shoulders blend into the chest; they must not bulge
+        k = 1 + (k - 1) * smoothstep(0.3, 0.8, wl)           # fade the thickening out where leg skin meets the body
+        v.co = c_ + d_par + d_perp * k
 
-# ------------------------------------------------------------------ re-pose ears (pricked husky -> soft folded flaps) and tail (sickle -> low J), bake into rest
+# ------------------------------------------------------------------ tail: sickle -> low J (baked into rest); ears are reshaped below
 bind(body, rig)
-for side in ("L", "R"):
-    sx = 1 if bpos(f"Ear1.{side}").x > 0 else -1
-    for i, (a_y, a_x) in enumerate([(EAR_FOLD, -14), (14, -4), (12, 0), (8, 0)]):
-        pb = rig.pose.bones[f"Ear{i + 1}.{side}"]
-        pb.rotation_quaternion = arm_q(pb, Y_, sx * a_y) @ arm_q(pb, X_, a_x)
 for i, deg in enumerate([TAIL_DROP, -10, -12, -12, -10, -8]):
     pb = rig.pose.bones[f"Tail{i + 1}"]; pb.rotation_quaternion = arm_q(pb, X_, deg)
 bpy.context.view_layer.update()
@@ -114,6 +118,59 @@ bpy.ops.pose.armature_apply(selected=False)
 bpy.ops.object.mode_set(mode="OBJECT")
 for pb in rig.pose.bones: pb.rotation_quaternion = (1, 0, 0, 0)
 
+# ------------------------------------------------------------------ ears: pricked husky triangles -> soft hound flaps.
+# The ear is re-lofted along one smooth arc (leaves the skull outward, then hangs down against the cheek): no fold crease, no wing.
+EAR_LEN = float(os.environ.get("DOG_EAR_LEN", "1.85"))      # flap length vs the pricked ear
+EAR_W = float(os.environ.get("DOG_EAR_W", "1.1"))
+EAR_THK = float(os.environ.get("DOG_EAR_THK", "1.0"))
+EAR_TH0 = float(os.environ.get("DOG_EAR_TH0", "20"))        # tangent angle at the root (0 = up, 90 = straight out)
+EAR_TH1 = float(os.environ.get("DOG_EAR_TH1", "206"))       # tangent angle at the tip (180 = straight down)
+EAR_POW = float(os.environ.get("DOG_EAR_POW", "0.65"))
+def flap_path(L, n=40):
+    pts = [Vector((0.0, 0.0))]; ths = []
+    for i in range(n):
+        t = (i + 0.5) / n; th = math.radians(EAR_TH0 + (EAR_TH1 - EAR_TH0) * (t ** EAR_POW))
+        ths.append(th); pts.append(pts[-1] + Vector((math.sin(th), math.cos(th))) * (L / n))
+    return pts, ths
+EAR_BONES = {}
+for side in ("L", "R"):
+    names = [f"Ear{i}.{side}" for i in range(1, 5)]
+    sx = 1 if bpos(names[0]).x > 0 else -1
+    base = bpos(names[0])
+    ev = [v.co for v in body.data.vertices if wsum(v, lambda n: n in names) > 0.6 and v.co.x * sx > 0]
+    ztop = max(c.z for c in ev); tipv = max(ev, key=lambda c: c.z); tip = Vector(tipv)
+    L0 = ztop - base.z; slant = (tip.x - base.x) * sx / L0
+    ub = [min(1.0, max(0.0, (bpos(n).z - base.z) / L0)) for n in names] + [1.0]
+    print('[EAR] width y', round(max(c.y for c in ev) - min(c.y for c in ev), 3))
+    pts, ths = flap_path(L0 * EAR_LEN)
+    def at(t):
+        t = min(max(t, 0.0), 1.0) * (len(ths) - 1e-6); i = int(t); f = t - i
+        p = pts[i].lerp(pts[i + 1], f); th = ths[min(i, len(ths) - 1)]
+        return p, th
+    for v in body.data.vertices:
+        se = min(1.0, wsum(v, lambda n: n in names))
+        if se < 0.02 or v.co.x * sx < 0: continue
+        rel = v.co - base
+        if rel.z < -0.02: continue
+        t = max(0.0, rel.z / L0); co = rel.x * sx - t * L0 * slant
+        (px, pz), th = at(t)
+        N = (math.cos(th), -math.sin(th))                # unit normal in the (out, up) plane
+        wscale = EAR_W * (1.0 + 0.25 * math.sin(math.pi * min(1.0, t)))
+        out_ = px + N[0] * co * EAR_THK; up_ = pz + N[1] * co * EAR_THK
+        new = base + Vector((sx * out_, rel.y * wscale, up_))
+        a = smoothstep(0.02, 0.9, se)
+        v.co = v.co.lerp(new, a)
+    print('[EAR]', side, 'base', tuple(round(x,3) for x in base), 'tip', tuple(round(x,3) for x in tip), 'L0', round(L0,3), 'slant', round(slant,2), 'ub', [round(x,2) for x in ub], 'path_end', tuple(round(x,3) for x in pts[-1]), 'n_moved', sum(1 for v in body.data.vertices if wsum(v, lambda n: n in names) >= 0.02))
+    EAR_BONES[side] = (names, [at(u)[0] for u in ub], base, sx)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.mode_set(mode="EDIT")
+for side, (names, ps, base, sx) in EAR_BONES.items():
+    for i, n in enumerate(names):
+        eb = rig.data.edit_bones[n]
+        eb.head = base + Vector((sx * ps[i].x, 0, ps[i].y)); eb.tail = base + Vector((sx * ps[i + 1].x, 0, ps[i + 1].y))
+    for i in range(1, 4): rig.data.edit_bones[names[i]].parent = rig.data.edit_bones[names[i - 1]]
+bpy.ops.object.mode_set(mode="OBJECT")
+for pb in rig.pose.bones: pb.rotation_quaternion = (1, 0, 0, 0)
 
 # ------------------------------------------------------------------ palette: per-face swatch from the source material slots
 SLOT_PAL = {"Material": COAT, "Material.001": "linen", "Material.006": "iron", "Material.003": "iron", "Material.002": "iron"}
@@ -258,9 +315,11 @@ def compose(name, frames, src=None, tmap=None, offs=None, ik=None, loop=True):
     for c in IKC: c.mute = ik is None
     for f in range(frames + 1):
         t = tmap(f) if tmap else f
-        set_from(eval_src(src, t))
+        set_from(src(f) if callable(src) else eval_src(src, t))
         if offs:
             for bn, rots in offs(f).items():
+                if bn == "__bob__":     # vertical body offset (m), applied to Body in its own frame
+                    PB["Body"].location = PB["Body"].location + PB["Body"].bone.matrix_local.to_3x3().inverted() @ Vector((0, 0, rots)); continue
                 q = Quaternion()
                 for axis, deg in rots: q = q @ arm_q(PB[bn], axis, deg)
                 PB[bn].rotation_quaternion = PB[bn].rotation_quaternion @ q
@@ -298,6 +357,7 @@ hip = bpos("Back"); HIP_DROP = float(os.environ.get("DOG_SIT_DROP", "0.27")); SI
 def pivot(Mx, p, axis, deg, move=Vector()):
     return Matrix.Translation(p + move) @ Matrix.Rotation(math.radians(deg), 4, Vector(axis)) @ Matrix.Translation(-p) @ Mx
 
+mid = Vector((0, 0.5 * (bpos("Back").y + bpos("Torso3").y), 0.42))     # roll/yaw pivot, mid-body
 # idle_sit: rump down, chest up, front legs straight, hind paws tucked forward; slow breath, look-around, tail sweep on the ground
 def sit_ik(f):
     body_m = pivot(REST["Body"], hip, X_, SIT_PITCH, Vector((0, 0.02, -HIP_DROP)))
@@ -317,9 +377,26 @@ def sit_offs(f):
             "Ear1.L": [(Y_, 2 * SIN(f, n, 0.9))], "Ear1.R": [(Y_, -2 * SIN(f, n, 1.1))]}
 CLIPS = []
 CLIPS.append(compose("idle_sit", 72, None, None, sit_offs, sit_ik))
-# trot: source Walk (a brisk diagonal-pair gait, in place) resampled to 24 frames
+# trot: a real two-beat diagonal gait in place. Built from the source Walk's leg cycle, re-phased so the diagonal pairs move together:
+# FL + BR share one phase, FR + BL the other (half a cycle apart); the hind legs are shifted 9 of the Walk's 25 frames to line the pairs up
+# (source Walk: FL lifts at f16, FR at f4, BR at f0, BL at f13). A hand-keyed body bob (twice per cycle), roll, head hold and tail sway sit on top.
 WALK = SRC_CLIPS["Walk"]; WN = WALK.frame_range[1]
-CLIPS.append(compose("trot", 24, WALK, lambda f: f * WN / 24, lambda f: {"Tail1": [(Z_, 5 * SIN(f, 12))]}))
+TROT_N = int(os.environ.get("DOG_TROT_FRAMES", "18")); TROT_BOB = float(os.environ.get("DOG_TROT_BOB", "0.012"))
+HIND = lambda n: n.startswith(("BackShoulder", "BackLeg", "BackUpperLeg", "BackLowerLeg", "IKBackLeg", "FFB"))
+def trot_src(f):
+    t = f * WN / TROT_N; d = eval_src(WALK, t); h = eval_src(WALK, (t + 9) % WN)
+    for bn in list(h):
+        if HIND(bn): d[bn] = h[bn]
+    return d
+def trot_offs(f):
+    ph = f / TROT_N; w = 2 * math.pi * ph
+    return {"__bob__": TROT_BOB * math.cos(4 * math.pi * ph - 0.5),
+            "Body": [(Y_, 1.4 * math.sin(w)), (X_, 0.9 * math.sin(4 * math.pi * ph + 0.6))],
+            "Head": [(X_, -1.5 * math.cos(4 * math.pi * ph + 0.6)), (Z_, 2.0 * math.sin(w + 0.4))], "Neck3": [(Z_, 1.5 * math.sin(w))],
+            "Torso3": [(Y_, -1.0 * math.sin(w))], "Tail1": [(Z_, 9 * math.sin(w + 1.2)), (X_, 4 * math.cos(4 * math.pi * ph))], "Tail2": [(Z_, 7 * math.sin(w + 1.7))],
+            "Tail3": [(Z_, 6 * math.sin(w + 2.2))],
+            "Ear1.L": [(Y_, 3.0 * math.cos(4 * math.pi * ph + 0.9))], "Ear1.R": [(Y_, -3.0 * math.cos(4 * math.pi * ph + 0.9))]}
+CLIPS.append(compose("trot", TROT_N, trot_src, None, trot_offs))
 # sniff_track: slower walk with the nose down on the trail, sweeping side to side, quick sniffs
 def sniff_offs(f):
     n = 32; sweep = 9 * SIN(f, n); sn = 2.2 * math.sin(2 * math.pi * f / 4) * max(0.0, SIN(f, n / 2, 0.5))
@@ -327,18 +404,35 @@ def sniff_offs(f):
             "Head": [(X_, -8 + sn), (Z_, sweep * 0.5)], "Tail1": [(X_, 18), (Z_, 6 * SIN(f, n / 2))],
             "Ear1.L": [(X_, -6)], "Ear1.R": [(X_, -6)]}
 CLIPS.append(compose("sniff_track", 32, WALK, lambda f: f * WN / 32, sniff_offs))
-# shake_dry: travelling roll wave nose -> tail (about 3 Hz), envelope in and out, ears flapping; feet planted
+# shake_dry: stronger rolling wave from nose to tail (roll about the spine + yaw so it reads from the side AND from above), big ear flop and
+# tail whip, a quick vertical shiver, front paws lift in turn. Paws are IK-planted, so the shoulders no longer drag the feet sideways.
 IDLE = SRC_CLIPS["Idle"]
+SH_N = 36; SH_CYC = float(os.environ.get("DOG_SHAKE_CYC", "3.5"))
+def sh_env(f): return math.sin(math.pi * f / SH_N) ** 0.7
+def sh_w(f, ph): return math.sin(2 * math.pi * SH_CYC * f / SH_N - ph) * sh_env(f)
+def shake_ik(f):
+    e = sh_env(f); w0 = lambda ph: sh_w(f, ph)
+    bm = pivot(REST["Body"], mid, Y_, 8.0 * w0(1.2))
+    bm = pivot(bm, mid, Z_, 7.0 * w0(0.6), Vector((0.028 * w0(0.2), 0, 0.010 * abs(math.sin(2 * math.pi * SH_CYC * f / SH_N)) * e)))
+    out = {"Body": bm}
+    for pn in ("IKFrontLeg.L", "IKFrontLeg.R", "IKBackLeg.L", "IKBackLeg.R"):
+        pr = REST[pn]; z = 0.0
+        if "Front" in pn:   # lift in turn, a touch higher at the peak of the roll
+            sg = 1 if pn.endswith("L") else -1
+            z = 0.05 * e * max(0.0, math.sin(2 * math.pi * SH_CYC * 0.5 * f / SH_N + (0 if sg > 0 else math.pi))) ** 2
+        out[pn] = Matrix.Translation((0, 0, z)) @ pr
+    return out
 def shake_offs(f):
-    n = 36; env = math.sin(math.pi * f / n) ** 0.8; w = lambda ph: math.sin(2 * math.pi * 4.5 * f / n - ph) * env
-    o = {"Head": [(Y_, 26 * w(0.0))], "Neck3": [(Y_, 12 * w(0.3))], "Neck2": [(Y_, 9 * w(0.5))], "Neck1": [(Y_, 6 * w(0.7))],
-         "Torso3": [(Y_, 7 * w(0.9))], "Torso2": [(Y_, 6 * w(1.1))], "Torso": [(Y_, 5 * w(1.3))], "Back": [(Y_, 4 * w(1.5))],
-         "Tail1": [(Z_, 22 * w(2.0))], "Tail2": [(Z_, 14 * w(2.4))], "Tail3": [(Z_, 10 * w(2.8))]}
-    for s_, sg in (("L", 1), ("R", -1)):
-        o[f"Ear1.{s_}"] = [(Y_, 38 * w(0.6) * sg if False else 38 * w(0.6))]
-        o[f"Ear2.{s_}"] = [(Y_, 16 * w(1.0))]
+    w = lambda ph: sh_w(f, ph)
+    o = {"Head": [(Y_, 26 * w(0.0)), (Z_, 42 * w(-0.6))], "Neck3": [(Y_, 10 * w(0.3)), (Z_, 20 * w(-0.3))], "Neck2": [(Y_, 7 * w(0.5)), (Z_, 12 * w(0.0))],
+         "Neck1": [(Y_, 5 * w(0.7)), (Z_, 8 * w(0.3))],
+         "Torso3": [(Y_, 6 * w(0.9)), (Z_, -13 * w(0.9))], "Torso2": [(Y_, 4 * w(1.1)), (Z_, -11 * w(1.1))], "Torso": [(Y_, 3 * w(1.3)), (Z_, -9 * w(1.3))],
+         "Back": [(Y_, 3 * w(1.5)), (Z_, -8 * w(1.5))],
+         "Tail1": [(Z_, 50 * w(2.0))], "Tail2": [(Z_, 34 * w(2.4))], "Tail3": [(Z_, 26 * w(2.8))], "Tail4": [(Z_, 18 * w(3.2))]}
+    for s_ in ("L", "R"):
+        o[f"Ear1.{s_}"] = [(Y_, 60 * w(0.6))]; o[f"Ear2.{s_}"] = [(Y_, 32 * w(1.0))]; o[f"Ear3.{s_}"] = [(Y_, 16 * w(1.4))]
     return o
-CLIPS.append(compose("shake_dry", 36, IDLE, lambda f: f, shake_offs, loop=False))
+CLIPS.append(compose("shake_dry", SH_N, None, None, shake_offs, shake_ik, loop=False))
 # bark_alert: ears lifted, head up, tail raised; two short barks (head snap + chest recoil)
 def bark_offs(f):
     n = 36
@@ -404,11 +498,20 @@ if "--no-render" not in ARGS and "--probe" not in ARGS and "--poses" not in ARGS
     R.sheet(tiles, f"{base}/sheet_{TAG}.png", f"{ASSET} - {TAG} (rest pose)", cols=3)
     # clip pose sheet
     tiles = []
-    for clip, frs in [("idle_sit", (0, 36)), ("trot", (0, 6, 12, 18)), ("sniff_track", (0, 8, 16)), ("shake_dry", (9, 14, 18)), ("bark_alert", (0, 10, 22))]:
+    for clip, frs in [("idle_sit", (0, 36)), ("trot", (0, 5, 10, 15)), ("sniff_track", (0, 8, 16)), ("shake_dry", (7, 12, 18, 24)), ("bark_alert", (0, 10, 22))]:
         for fr in frs:
             R.set_clip(rig, clip, fr)
             tiles.append((D.shot(f"{base}/clips_{TAG}/{clip}_{fr}.png", 250, -9, 2.6, (0, 0.03, 0.34), res=(420, 420)), f"{clip}  f{fr}"))
-    R.sheet(tiles, f"{base}/clip_poses_{TAG}.png", f"{ASSET} clips (24 fps): idle_sit 3.0s, trot 1.0s, sniff_track 1.33s, shake_dry 1.5s, bark_alert 1.5s", cols=5)
+    R.sheet(tiles, f"{base}/clip_poses_{TAG}.png", f"{ASSET} clips (24 fps): idle_sit 3.0s, trot {TROT_N/24:.2f}s, sniff_track 1.33s, shake_dry 1.5s, bark_alert 1.5s", cols=5)
+    # shake_dry from the side and from the top-down game camera
+    tiles = []
+    for fr in (6, 10, 14, 18, 22, 26):
+        R.set_clip(rig, "shake_dry", fr)
+        tiles.append((D.shot(f"{base}/shake_{TAG}/side_{fr}.png", 270, -6, 2.4, (0, 0.03, 0.34), res=(420, 420)), f"shake side f{fr}"))
+    for fr in (6, 10, 14, 18, 22, 26):
+        R.set_clip(rig, "shake_dry", fr)
+        tiles.append((D.shot(f"{base}/shake_{TAG}/top_{fr}.png", 180, -58, 2.6, (0, 0.03, 0.3), res=(420, 420)), f"shake top-down f{fr}"))
+    R.sheet(tiles, f"{base}/shake_views_{TAG}.png", f"{ASSET} shake_dry: side (top rows) and top-down (bottom rows), 1.5 s", cols=6)
     # hero 3/4: dog sitting beside the official ranger, 1.5 m reference on the far side
     D.add_ranger(pos=(0.62, -0.05), yaw_deg=-12)
     sc.frame_set(12)
