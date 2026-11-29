@@ -1,0 +1,25 @@
+Quaternius - Ultimate Animated Animal Pack (July 2021) - "Husky" model
+------------------------------------------------------------------------
+License: CC0 1.0 Universal (CC0 1.0) Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Sources checked 2026-11-28:
+- https://quaternius.com/packs/ultimateanimatedanimals.html
+  Pack page reads: "Ultimate Animated Animal Pack ... Models 12 · Animated · Textured · Formats FBX OBJ Blend glTF ·
+  License CC0" (license links to https://creativecommons.org/publicdomain/zero/1.0/), and "free to use in personal and
+  commercial projects."
+- https://poly.pizza/m/wcWiuEqwzq  ("Husky - Free Model By Quaternius")
+  Model page metadata: Creator "Quaternius", "Licence": "CC0 1.0", Animated: true, Tris: 1822.
+  File used: https://static.poly.pizza/611d25c7-430f-4bb5-ab2c-d8f5f3cb9712.glb
+
+The pack's own License.txt lives in the pack's Google Drive folder
+(https://drive.google.com/drive/folders/1uJ3N5HfB7jKTseJUNQr3N4YaN0UuEtHk); Drive returned "quota exceeded" on
+2026-11-28 so it is not copied here. Quaternius's other packs ship the same text:
+
+-------------------------------------------------------
+License:
+CC0 1.0 Universal (CC0 1.0)
+Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+------------------------------------------------------
+Models by @Quaternius
