@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 # Rebuild the Beauty Corner calibration pack: .blend + .glb + 4-view preview sheets, then verify.
+# char_ranger is the official Quaternius CC0 ranger (not the archived code-built one).
+# Rebuilding it needs the Standard packs at $CC0_SRC (default /workspace/cc0_bases);
+# see the header of tools/blender/build_char_ranger.py. The packs are not committed.
+# The previous procedural ranger is tools/blender/build_char_ranger_codebuilt.py
+# and art_src/blend/char_ranger_codebuilt.blend.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 BLENDER=${BLENDER:-blender}

@@ -1,322 +1,695 @@
-import sys, os, math; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+"""Official char_ranger: Quaternius CC0 'Modular Character Outfits - Fantasy' Male Ranger on the
+Universal Base Characters skeleton, restyled for Untitled Trailblazing Game.
+
+Inputs (CC0, downloaded from quaternius.itch.io; not committed, set CC0_SRC to their folder):
+  Male_Ranger.gltf  (Modular Character Outfits - Fantasy [Standard])
+  Superhero_Male_FullBody.gltf  (Universal Base Characters [Standard]; only its head/eyes/brows are used)
+  UAL1_Standard.glb  (Universal Animation Library [Standard]; Idle_Loop -> idle, Walk_Loop -> walk,
+                     Walk_Loop (slow + hunch) -> walk_chilled, Sword_Attack (calmer) -> work_swing,
+                     Sitting_Idle_Loop -> rest_sit; whistle is hand-keyed from idle)
+
+blender -b --factory-startup -P tools/blender/build_char_ranger.py [-- --no-render]
+
+The previous procedural/code-built ranger is archived as
+tools/blender/build_char_ranger_codebuilt.py and art_src/blend/char_ranger_codebuilt.blend.
+"""
+import sys, os, math, colorsys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from diorama_lib import *
+from diorama_lib import _merge_material_slots
+import numpy as np
+from mathutils import Quaternion
+
 ASSET = "char_ranger"
-reset_scene(); seed(77)
-# Character faces +Y in Blender (= -Z forward in Godot, matching RangerController). Right hand = +X.
-# Built like a carved figurine: every part is a pushed/lofted shape with deliberate asymmetry.
-parts = []; BONE_FN = {}
-def part(name, bm, pal, bone, bevel=0.03, displace=None, solidify=None):
-    ob = new_obj(name, bm, pal); ob["bone"] = bone if isinstance(bone, str) else "__fn__"
-    stack(ob, bevel=bevel, displace=displace, solidify=solidify); parts.append(ob)
-    if not isinstance(bone, str): BONE_FN[name + "_baked"] = bone
-    return ob
-HIP = 0.74
-def blend(a, b, z0, z1):  # weight a above z1 fading to b below z0
-    return lambda co: {a: smoothstep(z0, z1, co.z), b: 1 - smoothstep(z0, z1, co.z)}
+SRC = os.environ.get("CC0_SRC", "/workspace/cc0_bases")
+RANGER = f"{SRC}/quat_mcof/Modular Character Outfits - Fantasy[Standard]/Exports/glTF (Godot-Unreal)/Outfits/Male_Ranger.gltf"
+UBC = f"{SRC}/quat_ubc/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf"
+UAL = f"{SRC}/quat_ual/Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb"
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+SKIN = os.environ.get("CC0_SKIN", "terracotta")
+HEAD_SCALE = float(os.environ.get("CC0_HEAD", "1.25"))
+HOODPAL = os.environ.get("CC0_HOOD", "linen")        # hood + shoulder cape swatch (linen | terracotta)
+COATPAL = os.environ.get("CC0_COAT", "timber")
+sc = reset_scene(); sc.render.fps = 24; seed(41)
 
-# =============================================================== boots: sole + heel, toe spring, upper, folded cuff
-def foot_outline(t, toe=0.15, heel=0.075, w=0.062):
-    c, s = math.cos(t), math.sin(t)
-    ry = toe if s > 0 else heel
-    k = 1.0 - 0.18 * max(0.0, s) ** 3 * abs(c)  # slightly squared toe box
-    return (w * (1.0 + 0.12 * s) * k, ry)
-for side, bone, turn, fwd in ((-1, "leg_l", 11, 0.022), (1, "leg_r", 4, -0.006)):
-    x = 0.095 * side
-    M = Matrix.Translation((x, fwd, 0)) @ Matrix.Rotation(math.radians(-turn * side), 4, "Z")
-    # sole slab with a separate heel block (dark iron-black leather)
-    sole = lathe(lambda t: foot_outline(t, 0.155, 0.08, 0.066), [(1.0, 0.0), (1.02, 0.012), (1.0, 0.026)], n=24, center=(0, 0.035, 0), top_fan=False)
-    for v in sole.verts:  # toe spring: front of sole lifts
-        if v.co.y > 0.1: v.co.z += (v.co.y - 0.1) * 0.35
-    transform(sole, M); part(f"sole_{bone}", sole, "iron", bone)
-    heel = lathe(lambda t: (0.05, 0.04), [(1.0, 0.0), (1.0, 0.03), (0.92, 0.036)], n=12, center=(0, -0.02, 0), top_fan=False)
-    transform(heel, M); part(f"heel_{bone}", heel, "iron", bone)
-    # upper: chunky rounded toe box rising into the ankle
-    up = lathe(lambda t: foot_outline(t, 0.145, 0.072, 0.06),
-               [(1.0, 0.024), (1.0, 0.05), (0.93, 0.085), (0.72, 0.11), (0.6, 0.125, (0, -0.035))], n=24, center=(0, 0.035, 0), top_fan=False)
-    for v in up.verts:
-        if v.co.y > 0.1: v.co.z += (v.co.y - 0.1) * 0.35
-        if v.co.y > 0.12 and v.co.z > 0.06: v.co.z -= 0.012  # toe box slopes down
-    gauss_push(up, (0, 0.08, 0.1), (0, 0, 1), 0.012, 0.04)  # instep bump
-    transform(up, M); part(f"upper_{bone}", up, "timber", bone)
-    # shaft + rolled cuff (ash leather turned over)
-    sx = x; sy = fwd - 0.0
-    part(f"shaft_{bone}", tube([(sx, sy, 0.09), (sx, sy, 0.17), (sx, sy, 0.235)], 0.064, n=12,
-         radius_fn=lambda s, th: 0.064 + 0.004 * math.sin(3 * th) + 0.006 * s), "timber", bone)
-    cuff = [Vector((sx + math.cos(t) * 0.074, sy + math.sin(t) * 0.07, 0.235 + 0.012 * math.sin(t + side))) for t in [i * 2 * math.pi / 16 for i in range(17)]]
-    part(f"cuff_{bone}", tube(cuff, 0.019, n=6, cap=False, flatten=(0.7, 1.3)), "ash", bone)
-    # trousers: tucked into boots, slight bagging above the cuff
-    part(f"trouser_{bone}", tube([(x, fwd * 0.5, 0.22), (x * 1.04, fwd * 0.3, 0.3), (x * 1.05, 0.0, 0.52), (x, 0.0, HIP + 0.03)], 0.072, n=12,
-         radius_fn=lambda s, th: 0.066 + 0.024 * s + (0.008 if s < 0.25 else 0) + 0.004 * math.sin(4 * th)),
-         "slate", (lambda co, bone=bone: {bone: 1 - 0.5 * smoothstep(HIP - 0.08, HIP + 0.02, co.z), "pelvis": 0.5 * smoothstep(HIP - 0.08, HIP + 0.02, co.z)}))
+def imp(path):
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    return [o for o in bpy.data.objects if o not in before]
 
-# =============================================================== torso / tunic + belt, buckle, pouch
-bm = lathe(lambda t: (0.165, 0.13), [(1.0, 0.66), (1.05, 0.85), (1.12, 1.0), (1.0, 1.12), (0.55, 1.19, (0, 0), 1.2)], n=18)
-part("torso", bm, "sage", blend("spine", "pelvis", 0.8, 0.92))
-belt = [Vector((math.cos(t) * 0.182, math.sin(t) * 0.148, HIP + 0.008 + 0.014 * math.sin(t + 0.4))) for t in [i * 2 * math.pi / 24 for i in range(25)]]
-part("belt", tube(belt, 0.022, n=6, cap=False, flatten=(0.55, 1.5)), "timber", "pelvis")
-bk = lathe(lambda t: (0.026, 0.02), [(1.0, -0.022), (1.0, 0.022)], n=8, center=(0, 0, 0), top_fan=False)
-transform(bk, Matrix.Translation((-0.012, 0.152, HIP + 0.012)) @ Matrix.Rotation(math.radians(90), 4, "X"))
-part("buckle", bk, "iron", "pelvis", solidify=0.008)  # sits under the cloak opening
-def rrect(w, d, p=3.5):
-    return lambda t: (w / (abs(math.cos(t)) ** p + abs(math.sin(t)) ** p) ** (1 / p),
-                      d / (abs(math.cos(t)) ** p + abs(math.sin(t)) ** p) ** (1 / p))
-# (belt pouch removed after the hero render: it poked through the closed cloak)
+# ------------------------------------------------------------------ animations from UAL (same 65-bone skeleton)
+# idle/walk are kept verbatim from Idle_Loop / Walk_Loop. The remaining clips are sourced and
+# then tweaked later (after the extra socket bones exist): walk_chilled, work_swing, rest_sit, whistle.
+ual = imp(UAL)
+CLIPS = {
+    "Idle_Loop_Armature": "idle",
+    "Walk_Loop_Armature": "walk",
+    "Sword_Attack_Armature": "work_swing",
+    "Sitting_Idle_Loop_Armature": "rest_sit",
+}
+for src, dst in CLIPS.items():
+    a = bpy.data.actions[src]; a.name = dst; a.use_fake_user = True
+# walk_chilled starts as a copy of the un-tweaked walk; timescale + hunch happen in finalize_clips.
+ch = bpy.data.actions["walk"].copy(); ch.name = "walk_chilled"; ch.use_fake_user = True
+KEEP = {"idle", "walk", "walk_chilled", "work_swing", "rest_sit"}
+for a in list(bpy.data.actions):
+    if a.name not in KEEP: bpy.data.actions.remove(a)
+for o in ual: bpy.data.objects.remove(o, do_unlink=True)
 
-# =============================================================== cloak: pleated drape, uneven hem, narrow chest opening
-def cloak_bm():
-    COLS, ROWS = 46, 16
-    prof = [  # v, rx, ry, gap(deg)
-        (0.0, 0.16, 0.13, 6), (0.08, 0.235, 0.172, 7), (0.2, 0.232, 0.178, 9), (0.38, 0.232, 0.19, 13),
-        (0.55, 0.25, 0.208, 17), (0.75, 0.272, 0.228, 21), (1.0, 0.292, 0.248, 25)]
-    def P(v):
-        for (v0, *a), (v1, *b) in zip(prof[:-1], prof[1:]):
-            if v <= v1:
-                k = (v - v0) / (v1 - v0); return [x + (y - x) * k for x, y in zip(a, b)]
-        return prof[-1][1:]
-    def hem_z(t):
-        back = max(0.0, -math.sin(t)); front = max(0.0, math.sin(t))
-        return (0.355 - 0.03 * back + 0.05 * front ** 3 + 0.018 * math.sin(3 * t + 1.1) + 0.01 * math.sin(7 * t + 0.4)
-                + (0.012 if math.cos(t) > 0 else -0.006))  # one side hangs a touch lower
-    rings = []
-    for j in range(ROWS + 1):
-        v = j / ROWS
-        rx, ry, gap = P(v)
-        g = math.radians(gap); a0 = math.pi / 2 + g; a1 = math.pi / 2 + 2 * math.pi - g
-        ring_ = []
-        for i in range(COLS):
-            t = a0 + (a1 - a0) * i / (COLS - 1)
-            z = 1.165 + (hem_z(t) - 1.165) * v
-            amp = 0.04 * smoothstep(0.08, 0.9, v) * (1.0 + 0.4 * max(0.0, -math.sin(t)))
-            ph = 0.5 * (1 - v)  # pleats fan out from the shoulders
-            pleat = (0.7 * (1 - abs(math.sin(4.5 * t + ph))) ** 1.6 + 0.3 * math.sin(2.3 * t + 1.7) - 0.25)
-            r = 1.0 + amp * pleat / 0.25 * 1.0
-            back = max(0.0, -math.sin(t))
-            px = math.cos(t) * rx * r; py = math.sin(t) * ry * r - 0.03 * back * v ** 1.5
-            # front edges turn slightly outward like heavy cloth
-            edge = min(i, COLS - 1 - i)
-            if edge < 2: px *= 1.0 + 0.04 * (2 - edge) * v; py += 0.006 * (2 - edge) * v
-            ring_.append(Vector((px, py, z)))
-        rings.append(ring_)
-    return loft(rings, closed=False)
+# ------------------------------------------------------------------ ranger outfit
+objs = imp(RANGER)
+rig = next(o for o in objs if o.type == "ARMATURE"); rig.name = ASSET + "_rig"
+for o in objs:
+    if o.type == "MESH" and (o.name.startswith("Icosphere") or "Pauldron" in o.name):
+        bpy.data.objects.remove(o, do_unlink=True)
+meshes = [o for o in bpy.data.objects if o.type == "MESH" and o.parent == rig]
+
+# ------------------------------------------------------------------ head, eyes, brows from the Universal Base Character
+hb = imp(UBC)
+hrig = next(o for o in hb if o.type == "ARMATURE")
+off = (rig.matrix_world @ rig.data.bones["Head"].head_local) - (hrig.matrix_world @ hrig.data.bones["Head"].head_local)
+for o in hb:
+    if o.type != "MESH" or o.name.startswith("Icosphere"): continue
+    if o.name.startswith("SuperHero"):
+        gi = {g.index: g.name for g in o.vertex_groups}
+        bm = bmesh.new(); bm.from_mesh(o.data); dl = bm.verts.layers.deform.active
+        kill = [v for v in bm.verts if sum(w for g, w in v[dl].items() if gi[g] in ("Head", "neck_01")) < 0.5]
+        bmesh.ops.delete(bm, geom=kill, context="VERTS"); bm.to_mesh(o.data); bm.free()
+        o.name = "UBC_Head"
+    mw = o.matrix_world.copy(); o.parent = rig; o.matrix_world = Matrix.Translation(off) @ mw
+    for m in o.modifiers:
+        if m.type == "ARMATURE": m.object = rig
+    meshes.append(o)
+for o in hb:
+    if o.name in bpy.data.objects and (o.type != "MESH" or o.name.startswith("Icosphere")):
+        bpy.data.objects.remove(o, do_unlink=True)
+
+# ------------------------------------------------------------------ head scale (toward a sturdier figurine read)
+def head_scale(o, k):
+    if k == 1.0 or "Head" not in o.vertex_groups: return
+    gH = o.vertex_groups["Head"].index; gN = o.vertex_groups["neck_01"].index if "neck_01" in o.vertex_groups else -1
+    piv = o.matrix_world.inverted() @ (rig.matrix_world @ rig.data.bones["neck_01"].head_local.lerp(rig.data.bones["Head"].head_local, 0.6))
+    for v in o.data.vertices:
+        w = sum(g.weight for g in v.groups if g.group == gH) + 0.5 * sum(g.weight for g in v.groups if g.group == gN)
+        w = min(1.0, w)
+        if w > 0: v.co = piv + (v.co - piv) * (1 + (k - 1) * w)
+def drop_small_islands(o, min_faces):
+    """Delete tiny disconnected shells (rivets, buckles, toggles): visual noise at game distance and a big share of the tris."""
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); seen = set(); kill = []
+    for f in bm.faces:
+        if f.index in seen: continue
+        st = [f]; seen.add(f.index); isl = []
+        while st:
+            c = st.pop(); isl.append(c)
+            for e in c.edges:
+                for g in e.link_faces:
+                    if g.index not in seen: seen.add(g.index); st.append(g)
+        if len(isl) < min_faces: kill += isl
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+    return len(kill)
+ISL_MIN = {"Arms_Bracer": 40, "Feet_Boots": 40, "_Body": 30, "Belt": 30}
+for o in meshes:
+    for k, n in ISL_MIN.items():
+        if k in o.name: print("[CC0] dropped", drop_small_islands(o, n), "faces from", o.name)
+for o in meshes: head_scale(o, HEAD_SCALE)
+
+# ------------------------------------------------------------------ normalise: face +Y (Godot -Z), soles on z=0, 1.5 m, transforms applied
+for o in meshes:
+    mw = o.matrix_world.copy(); o.parent = None; o.matrix_world = mw
+def bounds(objs):
+    lo = Vector((1e9,) * 3); hi = -lo
+    for o in objs:
+        for v in o.data.vertices:
+            w = o.matrix_world @ v.co; lo = Vector(map(min, lo, w)); hi = Vector(map(max, hi, w))
+    return lo, hi
+lo, hi = bounds(meshes)
+S = 1.5 / (hi.z - lo.z)
+M = Matrix.Scale(S, 4) @ Matrix.Rotation(math.pi, 4, "Z") @ Matrix.Translation((0, 0, -lo.z))
+for o in [rig] + meshes: o.matrix_world = M @ o.matrix_world
+bpy.ops.object.select_all(action="DESELECT")
+for o in [rig] + meshes: o.select_set(True)
+bpy.context.view_layer.objects.active = rig
+bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+for a in bpy.data.actions:  # bone-space translations scale with the rig
+    for fc in a.fcurves:
+        if fc.data_path.endswith(".location"):
+            for kp in fc.keyframe_points:
+                kp.co[1] *= S; kp.handle_left[1] *= S; kp.handle_right[1] *= S
+def bpos(n, tail=False):
+    b = rig.data.bones[n]; return rig.matrix_world @ (b.tail_local if tail else b.head_local)
+print("[CC0] scale", S, "bounds", bounds(meshes))
+
+# ------------------------------------------------------------------ face: keep the Quaternius brows (Head-weighted, timber), pull the hood brim down over the forehead
+brow = next(o for o in meshes if "Eyebrows" in o.name)
+BROW_Z = sum(v.co.z for v in brow.data.vertices) / len(brow.data.vertices)
+hood_o = next(o for o in meshes if "Head_Hood" in o.name)
+hy = sum(v.co.y for v in hood_o.data.vertices) / len(hood_o.data.vertices)
+BRIM_DROP, BRIM_FWD = float(os.environ.get("CC0_BRIM", "0.034")), 0.010
+for v in hood_o.data.vertices:
+    w = smoothstep(BROW_Z + 0.20, BROW_Z + 0.045, v.co.z) * smoothstep(hy + 0.02, hy + 0.09, v.co.y) * (1 - smoothstep(0.075, 0.13, abs(v.co.x)))
+    if w > 0 and v.co.z > BROW_Z - 0.01:
+        v.co.z -= BRIM_DROP * w; v.co.y += BRIM_FWD * w
+hood_o.data.update()
+print("[CC0] brow z", BROW_Z, "hood mean y", hy)
+
+# ------------------------------------------------------------------ palette recolour: classify each face by the base texture, collapse UVs to palette cells
+_px = {}
+def tex_pixels(mat):
+    img = None
+    if mat and mat.use_nodes:
+        for n in mat.node_tree.nodes:
+            if n.type == "TEX_IMAGE" and n.image and "Normal" not in n.image.name and "ORM" not in n.image.name and "Rough" not in n.image.name:
+                img = n.image; break
+    if img is None: return None
+    if img.name not in _px:
+        a = np.empty(img.size[0] * img.size[1] * 4, np.float32); img.pixels.foreach_get(a)
+        _px[img.name] = a.reshape(img.size[1], img.size[0], 4)
+    return _px[img.name]
+def klass(rgb):
+    h, s_, v = colorsys.rgb_to_hsv(*rgb[:3]); h *= 360
+    if v > 0.55 and s_ < 0.22: return "metal"
+    if v < 0.06: return "dark"
+    if 55 < h < 190 and s_ > 0.10: return "green_light" if v > 0.30 else "green_dark"
+    return "brown_light" if v > 0.42 else "brown_dark"
+# part -> class -> palette swatch
+BASE = {"metal": "iron", "dark": "timber", "green_light": "sage", "green_dark": "pine", "brown_light": "ash", "brown_dark": "timber"}
+MAP = {
+    "Head_Hood": {k: HOODPAL for k in BASE},
+    "Body": {**BASE, "green_dark": "sage"},
+    "Arms": {**BASE, "green_dark": "sage"},
+    "Arms_Bracer": {**BASE, "green_light": "timber", "green_dark": "timber"},
+    "Legs": {**BASE, "green_light": "ash", "green_dark": "ash"},
+    "Feet_Boots": {**BASE, "green_light": "timber", "green_dark": "timber", "brown_light": "timber"},
+    "Belt": {**BASE, "brown_light": "timber"},
+    "UBC_Head": {k: SKIN for k in BASE},
+    "Eyebrows": {k: "timber" for k in BASE},
+    "Eyes": {**{k: "iron" for k in BASE}, "metal": "limestone"},
+}
+def map_for(o):
+    for k, v in MAP.items():
+        if k in o.name: return v
+    return BASE
+def recolour(o):
+    me = o.data; uv = me.uv_layers[0].data if me.uv_layers else None
+    mp = map_for(o); pals = []
+    for poly in me.polygons:
+        mat = me.materials[poly.material_index] if me.materials else None
+        if mat and "Regular_Male" in mat.name: pals.append(SKIN); continue   # bare hands
+        px = tex_pixels(mat)
+        if px is None or uv is None: pals.append(mp["brown_dark"]); continue
+        H, W = px.shape[:2]
+        c = sum((uv[li].uv for li in poly.loop_indices), Vector((0, 0))) / poly.loop_total
+        votes = {}
+        for li in list(poly.loop_indices) + [None]:
+            u_ = c if li is None else uv[li].uv.lerp(c, 0.35)
+            x = int((u_.x % 1.0) * (W - 1)); y = int((u_.y % 1.0) * (H - 1))
+            k = klass(px[y, x]); votes[k] = votes.get(k, 0) + (2 if li is None else 1)
+        pals.append(mp[max(votes, key=votes.get)])
+    return pals
+FACE_PAL = {}
+for o in meshes: FACE_PAL[o.name] = recolour(o)
+def apply_palette(o, pals):
+    me = o.data
+    while len(me.uv_layers) > 1: me.uv_layers.remove(me.uv_layers[-1])
+    while len(me.color_attributes): me.color_attributes.remove(me.color_attributes[0])
+    if not me.uv_layers: me.uv_layers.new(name="UVMap")
+    me.uv_layers[0].name = "UVMap"; uvd = me.uv_layers[0].data
+    me.materials.clear(); me.materials.append(material("matte_world")); me.materials.append(material("matte_iron")); me.materials.append(material("matte_flame"))
+    for poly, pal in zip(me.polygons, pals):
+        cu, cv = cell_center_uv(pal)
+        poly.material_index = 1 if pal == "iron" else (2 if pal == "flame" else 0)
+        for li in poly.loop_indices:
+            co = me.vertices[me.loops[li].vertex_index].co
+            uvd[li].uv = (cu + 0.02 * math.sin(co.x * 37 + co.z * 11), cv + 0.02 * math.sin(co.y * 29 + co.z * 17))
+        poly.use_smooth = True
+for o in meshes: apply_palette(o, FACE_PAL[o.name])
+for m in list(bpy.data.materials):
+    if m.users == 0: bpy.data.materials.remove(m)
+for im in list(bpy.data.images):
+    if im.users == 0: bpy.data.images.remove(im)
+
+# ==================================================================== ACCESSORIES (added below)
+ACC = []
+# Accessories are modelled in the idle pose (arms down) against the posed body, weighted there,
+# then pulled back to the rig's rest pose by inverting the linear-blend skinning, so they sit exactly
+# as modelled in idle and deform with the same bones in walk.
+from mathutils.bvhtree import BVHTree
+rig.animation_data_create(); rig.animation_data.action = bpy.data.actions["idle"]; sc.frame_set(0)
+bpy.context.view_layer.update()
+dg = bpy.context.evaluated_depsgraph_get()
+def posed_tree(names_ok):
+    vs, fs = [], []
+    for o in meshes:
+        if not names_ok(o.name): continue
+        e = o.evaluated_get(dg); m = e.to_mesh(); base = len(vs)
+        vs += [e.matrix_world @ v.co for v in m.vertices]; fs += [[base + i for i in p.vertices] for p in m.polygons]
+        e.to_mesh_clear()
+    return BVHTree.FromPolygons(vs, fs)
+TORSO = posed_tree(lambda n: not any(k in n for k in ("Arms", "Eyes", "Eyebrows")))
+WITHARMS = posed_tree(lambda n: not any(k in n for k in ("Eyes", "Eyebrows")))
+PB = rig.pose.bones
+def P(n, tail=False): return rig.matrix_world @ (PB[n].tail if tail else PB[n].head)
+DEF = {pb.name: rig.matrix_world @ pb.matrix @ pb.bone.matrix_local.inverted() @ rig.matrix_world.inverted() for pb in PB}
+Z_PEL, Z_SP1, Z_SP3, Z_NECK = P("pelvis").z, P("spine_01").z, P("spine_03").z, P("neck_01").z
+TH_L, TH_R = P("thigh_l"), P("thigh_r")
+print("[CC0] posed landmarks pelvis", P("pelvis"), "spine3", P("spine_03"), "neck", P("neck_01"), "head", P("Head"),
+      "thigh_l", TH_L, "knee_l", P("calf_l"), "hand_r", P("hand_r"), "upperarm_r", P("upperarm_r"))
+belt = [o for o in meshes if "Belt" in o.name]
+bz = []
+for o in belt:
+    e = o.evaluated_get(dg); m = e.to_mesh(); bz += [(e.matrix_world @ v.co) for v in m.vertices]; e.to_mesh_clear()
+BELT_Z = sum(p.z for p in bz) / len(bz); BELT_ZMAX = max(p.z for p in bz)
+hood = next(o for o in meshes if "Hood" in o.name); e = hood.evaluated_get(dg); m = e.to_mesh()
+HOOD_ZMIN = min((e.matrix_world @ v.co).z for v in m.vertices); e.to_mesh_clear()
+print("[CC0] belt z", BELT_Z, BELT_ZMAX, "hood zmin", HOOD_ZMIN)
+
+def center_at(z):
+    pts = [P("pelvis"), P("spine_01"), P("spine_02"), P("spine_03"), P("neck_01")]
+    if z <= pts[0].z: return Vector((pts[0].x, pts[0].y, z))
+    for a, b in zip(pts[:-1], pts[1:]):
+        if z <= b.z:
+            t = (z - a.z) / max(1e-6, b.z - a.z); c = a.lerp(b, t); return Vector((c.x, c.y, z))
+    return Vector((pts[-1].x, pts[-1].y, z))
+def hit_r(tree, theta, z, default=0.12):
+    c = center_at(z); d = Vector((math.sin(theta), -math.cos(theta), 0))   # theta = 0 -> straight back (-Y)
+    best = None
+    # cast inward from outside so we get the outer surface
+    org = c + d * 0.6
+    loc, nrm, idx, dist = tree.ray_cast(org, -d, 0.6)
+    if loc is None: return default
+    return (loc - c).length
+
+# ------------------------------------------------------------------ cloak: hangs from the shoulders behind the arms, hugs the back
+CL_TOP = Z_NECK - 0.06             # tucked well under the mantle
+CL_HEM = P("thigh_l").z - 0.17      # tunic length: mid-thigh, well clear of the knees
+NA, NZ = 24, 32
+def cl_span(t): return math.radians(74 + 14 * t)
+ZS = [CL_TOP + (CL_HEM - CL_TOP) * (j / (NZ - 1)) for j in range(NZ)]
+US = [-1 + 2 * i / (NA - 1) for i in range(NA)]
+R = [[hit_r(TORSO, u * cl_span(j / (NZ - 1)), ZS[j]) for u in US] for j in range(NZ)]
+# drape: below the shoulder blades cloth can only fall straight or outward, never tuck into the small of the back or between the legs
+for j in range(1, NZ):
+    if ZS[j] < Z_SP3:
+        R[j] = [max(a, b) for a, b in zip(R[j], R[j - 1])]
+for _ in range(3):   # soften along height and around
+    R = [[(R[max(0, j - 1)][i] + 2 * R[j][i] + R[min(NZ - 1, j + 1)][i]) / 4 for i in range(NA)] for j in range(NZ)]
+    R = [[(R[j][max(0, i - 1)] + 2 * R[j][i] + R[j][min(NA - 1, i + 1)]) / 4 for i in range(NA)] for j in range(NZ)]
+rings = []
+for j in range(NZ):
+    t = j / (NZ - 1); z = ZS[j]; span = cl_span(t); c = center_at(min(z, Z_SP3))
+    ring = []
+    for i, u in enumerate(US):
+        th = u * span
+        off = 0.018 + 0.026 * t + 0.035 * t * t
+        fold = (0.003 + 0.03 * t ** 1.2) * (0.5 + 0.5 * math.sin(6.0 * th + 0.8)) ** 2 + 0.008 * t * (0.5 + 0.5 * math.sin(11 * th + 2.1)) ** 2
+        r = R[j][i] + off + fold + 0.012 * t * math.sin(3.0 * th + 1.1)
+        hem = (0.03 * math.sin(2.2 * th + 0.6) + 0.01 * math.sin(6.0 * th + 1.3) - 0.018 * math.cos(th)) * smoothstep(0.82, 1.0, t)
+        ring.append(Vector((c.x + math.sin(th) * r, c.y - math.cos(th) * r, z + hem)))
+    rings.append(ring)
+cloak = loft(rings, closed=False)
 def cloak_w(co):
-    if co.z >= 0.98: return {"spine": 1.0}
-    if co.z >= HIP: k = smoothstep(HIP, 0.98, co.z); return {"spine": k, "pelvis": 1 - k}
-    legshare = 0.45 * smoothstep(HIP, 0.38, co.z)
-    side = "leg_r" if co.x > 0 else "leg_l"
-    sidek = min(1.0, abs(co.x) / 0.12)
-    return {"pelvis": 1 - legshare * sidek, side: legshare * sidek}
-part("cloak", cloak_bm(), "linen", cloak_w, solidify=0.02)
+    z = co.z
+    if z >= Z_SP3: return {"spine_03": 1.0}
+    if z >= Z_SP1:
+        k = smoothstep(Z_SP1, Z_SP3, z); return {"spine_03": k, "spine_02": 1 - k}
+    if z >= Z_PEL:
+        k = smoothstep(Z_PEL, Z_SP1, z); return {"spine_02": 0.5 * k, "spine_01": 0.5 * k + 0.5 * (1 - k), "pelvis": 0.5 * (1 - k)}
+    k = 0.5 * smoothstep(Z_PEL, CL_HEM, z)
+    s = smoothstep(TH_R.x, TH_L.x, co.x) if TH_L.x > TH_R.x else smoothstep(TH_L.x, TH_R.x, co.x)
+    left = s if TH_L.x > TH_R.x else 1 - s
+    return {"pelvis": 1 - k, "thigh_l": k * left, "thigh_r": k * (1 - left)}
+APARTS = []
+def apart(name, bm, pal, bone, bevel=0.012, solidify=None):
+    ob = new_obj(name, bm, pal); ob["bone"] = "__fn__"; ob["wfn"] = name
+    stack(ob, bevel=bevel, solidify=solidify); APARTS.append((ob, bone)); return ob
+apart("cloak", cloak, COATPAL, cloak_w, solidify=0.012)
 
-# =============================================================== mantle: follows the shoulder slope, uneven scalloped hem, fold ridges
-mrings = []; N = 36
-for v, rx, ry, zc in ((0.0, 0.12, 0.112, 1.205), (0.2, 0.19, 0.155, 1.18), (0.45, 0.265, 0.2, 1.125), (0.75, 0.285, 0.218, 1.045), (1.0, 0.292, 0.224, 0.975)):
-    ring_ = []
-    for i in range(N):
-        t = 2 * math.pi * i / N
-        fold = (1 - abs(math.sin(3.5 * t + 0.8))) * 0.035 * v
-        z = zc
-        if v == 1.0:
-            z += 0.03 * math.sin(5 * t + 0.6) + 0.02 * math.sin(2 * t) - 0.025 * max(0, -math.sin(t)) + 0.06 * max(0, math.sin(t)) ** 6
-        elif v == 0.75:
-            z += 0.035 * max(0, math.sin(t)) ** 6
-        elif v > 0.4:
-            z -= 0.012 * max(0, -math.sin(t))
-        ring_.append(Vector((math.cos(t) * rx * (1 + fold), math.sin(t) * ry * (1 + fold * 0.8), z)))
-    mrings.append(ring_)
-part("mantle", loft(mrings, cap_start=False, cap_end=False), "timber", "spine", solidify=0.022)
+# ------------------------------------------------------------------ mantle: short timber capelet over the shoulders, V-open at the front
+MT_TOP = HOOD_ZMIN + 0.03
+MT_BOT = P("upperarm_r").z - 0.14
+MA, MZ = 56, 12
+def m_gap(t): return math.radians(14 + 24 * t)          # front V widens toward the hem
+MZS = [MT_TOP + (MT_BOT - MT_TOP) * (j / (MZ - 1)) for j in range(MZ)]
+MTH = [[-(math.pi - m_gap(j / (MZ - 1))) + 2 * (math.pi - m_gap(j / (MZ - 1))) * (i / (MA - 1)) for i in range(MA)] for j in range(MZ)]
+RAW = [[max(hit_r(WITHARMS, MTH[j][i], zz) for zz in ([MZS[j] + dz for dz in (0, 0.03, 0.06) if MZS[j] + dz <= MT_TOP] or [MZS[j]])) for i in range(MA)] for j in range(MZ)]
+for j in range(1, MZ):   # a capelet only falls outward
+    RAW[j] = [max(a_, b_ * 0.97) for a_, b_ in zip(RAW[j], RAW[j - 1])]
+def smooth2(G, n):
+    for _ in range(n):
+        G = [[(G[max(0, j - 1)][i] + 2 * G[j][i] + G[min(MZ - 1, j + 1)][i]) / 4 for i in range(MA)] for j in range(MZ)]
+        G = [[(G[j][max(0, i - 1)] + 2 * G[j][i] + G[j][min(MA - 1, i + 1)]) / 4 for i in range(MA)] for j in range(MZ)]
+    return G
+SM = smooth2(RAW, 4); SM = [[max(a_, b_) for a_, b_ in zip(r1, r2)] for r1, r2 in zip(SM, RAW)]; SM = smooth2(SM, 3)
+mrings = []
+for j in range(MZ):
+    t = j / (MZ - 1); z = MZS[j]; c = center_at(z); ring = []
+    for i, th in enumerate(MTH[j]):
+        off = 0.034 + 0.016 * t + 0.016 * t * t
+        fold = (0.002 + 0.008 * t) * math.sin(9 * th + 0.4)
+        r = SM[j][i] + off + max(0, fold)
+        hem = (0.022 * math.sin(3 * th + 0.9) + 0.012 * math.sin(7 * th) - 0.015 * math.cos(th)) * t ** 2
+        ring.append(Vector((c.x + math.sin(th) * r, c.y - math.cos(th) * r, z + hem)))
+    mrings.append(ring)
+mantle = loft(mrings, closed=False)
+UA_L, UA_R = P("upperarm_l"), P("upperarm_r")
+def mantle_w(co):
+    ax = abs(co.x); sh = abs(UA_R.x)
+    k = 0.35 * smoothstep(sh * 0.55, sh * 1.05, ax) * smoothstep(MT_TOP, MT_BOT, co.z)
+    side_l = co.x * (UA_L.x) > 0
+    d = {"spine_03": 1 - k}
+    d["upperarm_l" if side_l else "upperarm_r"] = k
+    return d
+apart("mantle", mantle, HOODPAL, mantle_w, solidify=0.012)
+# iron clasp where the mantle closes at the throat
+cl_c = center_at(MT_TOP - 0.025); cl_r = hit_r(WITHARMS, math.pi, MT_TOP - 0.025) + 0.03
+clasp = blob(Vector((cl_c.x, cl_c.y + cl_r, MT_TOP - 0.025)), (0.016, 0.008, 0.016), subdiv=2, lump=0.05)
+apart("clasp", clasp, "iron", lambda co: {"spine_03": 1.0}, bevel=0.003)
 
-part("clasp", blob((0.0, 0.122, 1.188), (0.022, 0.012, 0.022), subdiv=2, lump=0.05), "iron", "spine")
-# =============================================================== face: carved oval with brow, sockets, wedge nose, cheeks
-FC = Vector((0, 0.022, 1.308))
-face = blob(FC, (0.079, 0.078, 0.101), subdiv=3, lump=0.015, seed_off=5)
-for v in face.verts:  # flatten the front plane slightly like a carved block
-    if v.co.y > FC.y + 0.05: v.co.y = FC.y + 0.05 + (v.co.y - FC.y - 0.05) * 0.6
-gauss_push(face, (0, 0.105, 1.35), (0, 1, 0), 0.01, 0.03, (0.6, 1, 1.6))      # brow ridge
-for sx in (-1, 1):
-    gauss_push(face, (0.032 * sx, 0.1, 1.328), (0, -1, 0), 0.008, 0.017)       # eye sockets
-    gauss_push(face, (0.045 * sx, 0.088, 1.285), (0, 1, 0), 0.008, 0.03)         # cheeks
-gauss_push(face, (0, 0.095, 1.255), (0, 1, 0), 0.006, 0.025)                      # chin
-part("face", face, "cream", "head")
-nose = blob((0, 0.098, 1.305), (0.013, 0.016, 0.026), subdiv=2, lump=0.0)
-for v in nose.verts:  # carved wedge: narrow bridge, tip pushed forward and down
-    k = (1.305 + 0.026 - v.co.z) / 0.052
-    v.co.y += 0.012 * k * max(0.0, v.co.y - 0.09) / 0.024; v.co.x *= 0.6 + 0.5 * k
-part("nose", nose, "cream", "head")
-for sx in (-1, 1):  # small carved eye slits, set into the sockets
-    e = blob((0.032 * sx, 0.094, 1.329), (0.012, 0.006, 0.006), subdiv=1, lump=0.0)
-    transform(e, Matrix.Translation((0.032 * sx, 0.094, 1.329)) @ Matrix.Rotation(math.radians(8 * sx), 4, "Y") @ Matrix.Translation((-0.032 * sx, -0.094, -1.329)))
-    part(f"eye_{sx}", e, "iron", "head")
+# ------------------------------------------------------------------ pack: modest canvas sack on the back, timber flap, straps; terracotta bedroll lashed on top
+def back_y(z, extra=0.0):   # outer cloak surface straight behind the spine at height z
+    j = min(range(NZ), key=lambda k: abs(ZS[k] - z))
+    return min(v.y for v in rings[j][NA // 2 - 2: NA // 2 + 2]) - 0.012 - extra
+def cloak_pt(u, z, extra=0.0):   # point on the outer cloak surface; u in [-1, 1] across the cloak's span
+    j = min(range(NZ), key=lambda k: abs(ZS[k] - z)); f = (u + 1) / 2 * (NA - 1); i0 = int(min(NA - 2, max(0, math.floor(f)))); a = f - i0
+    p = rings[j][i0].lerp(rings[j][i0 + 1], a); c = center_at(min(z, Z_SP3)); d = Vector((p.x - c.x, p.y - c.y, 0)).normalized()
+    return Vector((p.x, p.y, z)) + d * (0.012 + extra)
+PK_BOT, PK_TOP = Z_PEL + 0.10, Z_SP3 + 0.02
+PK_W, PK_D = 0.14, 0.062   # half-width, half-depth
+PK_YB = min(back_y(z) for z in (PK_BOT, (PK_BOT + PK_TOP) / 2, PK_TOP)) + 0.006   # back face of pack rests on the cloak
+PK_Y = PK_YB - PK_D
+PK_X = center_at(PK_BOT).x
+def rrect(w, d, p=3.2):
+    return lambda t: (w * math.copysign(abs(math.cos(t)) ** (2 / p), math.cos(t)), d * math.copysign(abs(math.sin(t)) ** (2 / p), math.sin(t)))
+H = PK_TOP - PK_BOT
+pk = lathe(rrect(PK_W, PK_D), [(0.9, PK_BOT), (1.0, PK_BOT + 0.03), (1.02, PK_BOT + 0.35 * H), (0.98, PK_BOT + 0.8 * H), (0.9, PK_TOP - 0.01), (0.55, PK_TOP, (0, 0), PK_TOP + 0.004)], n=24, center=(PK_X, PK_Y, 0))
+gauss_push(pk, (PK_X + 0.05, PK_Y - PK_D, PK_BOT + 0.3 * H), (0, -1, 0), 0.01, 0.06)
+gauss_push(pk, (PK_X - 0.06, PK_Y - PK_D, PK_BOT + 0.65 * H), (0, -1, 0), 0.007, 0.05)
+apart("pack", pk, "ash", lambda co: {"pack": 1.0}, bevel=0.01)
+flap = lathe(rrect(PK_W * 1.05, PK_D * 1.08), [(1.0, PK_TOP - 0.07), (1.03, PK_TOP - 0.02), (0.96, PK_TOP + 0.012), (0.5, PK_TOP + 0.02, (0, 0), PK_TOP + 0.022)], n=24, center=(PK_X, PK_Y, 0))
+for v in flap.verts:
+    if v.co.y < PK_Y - PK_D * 0.4 and v.co.z < PK_TOP - 0.03: v.co.z -= 0.06 * max(0.0, 1 - abs(v.co.x - PK_X) / (PK_W * 1.1)) ** 0.6
+apart("pack_flap", flap, "timber", lambda co: {"pack": 1.0}, bevel=0.008)
+for sx in (-0.07, 0.07):
+    pth = [(PK_X + sx, PK_Y + PK_D * 0.7, PK_TOP + 0.024), (PK_X + sx, PK_Y - PK_D * 0.6, PK_TOP + 0.024), (PK_X + sx, PK_Y - PK_D - 0.012, PK_TOP - 0.03),
+           (PK_X + sx, PK_Y - PK_D - 0.014, PK_TOP - 0.10), (PK_X + sx, PK_Y - PK_D - 0.011, PK_TOP - 0.15)]
+    apart(f"flapstrap_{sx}", tube(spline(pth, 5), 0.008, n=5, flatten=(1.8, 0.55)), "timber", lambda co: {"pack": 1.0}, bevel=0.004)
+# bedroll on top of the flap
+RR = 0.066; RZ = PK_TOP + 0.022 + RR - 0.006; RL = PK_W + 0.055
+bed = [(PK_X - RL, PK_Y + 0.004, RZ + 0.004), (PK_X - RL / 3, PK_Y, RZ - 0.003), (PK_X + RL / 3, PK_Y + 0.002, RZ - 0.004), (PK_X + RL, PK_Y - 0.003, RZ + 0.003)]
+apart("bedroll", tube(bed, RR, n=14, jitter=0.02, radius_fn=lambda s, th: RR * (1 - 0.06 * (abs(s - 0.5) * 2) ** 4)), "terracotta", lambda co: {"pack": 1.0}, bevel=0.01)
+for ex in (-1, 1):
+    sp = [Vector((PK_X + ex * (RL + 0.004), PK_Y + math.cos(a) * r, RZ + math.sin(a) * r)) for a, r in [(k * 0.5, 0.010 + 0.048 * k / 30) for k in range(31)]]
+    apart(f"bed_spiral_{ex}", tube(sp, 0.004, n=4), "timber", lambda co: {"pack": 1.0}, bevel=0.002)
+for sx in (-0.095, 0.085):   # two lash straps: over the roll, down the pack's back and front, snug
+    lp = [Vector((PK_X + sx, PK_Y + math.cos(math.pi * k / 10) * (RR + 0.003), RZ + math.sin(math.pi * k / 10) * (RR + 0.003))) for k in range(11)]
+    lp += [Vector((PK_X + sx, PK_Y - PK_D - 0.004, RZ - RR - 0.01)), Vector((PK_X + sx, PK_Y - PK_D - 0.006, PK_TOP - 0.07)),
+           Vector((PK_X + sx, PK_Y - PK_D + 0.01, PK_TOP - 0.085)), Vector((PK_X + sx, PK_Y + PK_D - 0.01, PK_TOP - 0.085)),
+           Vector((PK_X + sx, PK_Y + PK_D + 0.002, PK_TOP - 0.07)), Vector((PK_X + sx, PK_Y + PK_D + 0.002, RZ - RR - 0.01))]
+    apart(f"bedlash_{sx}", tube(lp + [lp[0]], 0.0075, n=5, cap=False, flatten=(1.9, 0.6)), "timber", lambda co: {"pack": 1.0}, bevel=0.003)
+# (shoulder straps removed: they read as a loose belly strap and tangled with the mantle; the pack sits under the cape)
 
-# =============================================================== hood: peaked, falling back, draping onto the mantle
-HC = Vector((0, -0.032, 1.338))
-hood = blob(HC, (0.122, 0.132, 0.148), subdiv=3, lump=0.025, seed_off=3)
-def hood_shape(co):
-    rel = co - HC
-    if rel.y < 0 and rel.z > -0.04:  # soft peak pulled back and slightly down
-        k = min(1.0, -rel.y / 0.13) * smoothstep(-0.04, 0.1, rel.z)
-        co.y -= 0.095 * k ** 2; co.z += 0.02 * k - 0.065 * k ** 3
-    if rel.z < -0.07:  # skirt of the hood spreads over the shoulders
-        d = (-rel.z - 0.07) / 0.08
-        co.x *= 1.0 + 0.55 * min(1, d); co.y = HC.y + rel.y * (1.0 + 0.25 * min(1, d)); co.z = HC.z - 0.07 - (-rel.z - 0.07) * 0.55
-    co.x += 0.006 * math.sin(co.z * 40) * max(0, -rel.y) * 6  # gentle crease folds on the back
-    return co
-push(hood, hood_shape)
-transform(hood, Matrix.Translation(HC) @ Matrix.Rotation(math.radians(-3), 4, "Y") @ Matrix.Translation(-HC))  # hood sits a little askew
-hood.normal_update()
-def in_opening(c):  # tall teardrop opening, a touch pointed at the top
-    if c.y < 0.0: return False
-    zt = (c.z - 1.305) / 0.13
-    wx = 0.093 * (1.0 - 0.35 * max(0.0, zt) ** 2)
-    return (c.x / wx) ** 2 + zt ** 2 < 1.0
-bmesh.ops.delete(hood, geom=[f for f in hood.faces if in_opening(f.calc_center_median())], context="FACES")
-# snap the stair-stepped cut edge onto the clean teardrop curve, then relax it (no saw-tooth lip)
-bverts = [v for v in hood.verts if any(len(e.link_faces) == 1 for e in v.link_edges)]
-for _ in range(3):
-    for v in bverts:
-        zt = (v.co.z - 1.305) / 0.13; wx = 0.093 * (1.0 - 0.35 * max(0.0, zt) ** 2)
-        ph = math.atan2(zt, v.co.x / wx)
-        zt2 = math.sin(ph); wx2 = 0.093 * (1.0 - 0.35 * max(0.0, zt2) ** 2)
-        v.co.x = wx2 * math.cos(ph); v.co.z = 1.305 + 0.13 * zt2
-for _ in range(6):
-    for v in bverts:
-        nb = [e.other_vert(v) for e in v.link_edges if len(e.link_faces) == 1]
-        if len(nb) == 2: v.co.y = 0.5 * v.co.y + 0.25 * (nb[0].co.y + nb[1].co.y)
-rim_loop = boundary_loops(hood)[0]
-for _ in range(4):  # relax the lip path itself
-    rim_loop = [rim_loop[i - 1] * 0.25 + rim_loop[i] * 0.5 + rim_loop[(i + 1) % len(rim_loop)] * 0.25 for i in range(len(rim_loop))]
-part("hood", hood, "timber", lambda co: {"head": smoothstep(1.17, 1.24, co.z), "spine": 1 - smoothstep(1.17, 1.24, co.z)}, solidify=0.018)
-rim_loop.append(rim_loop[0])
-part("hood_lip", tube(rim_loop, 0.016, n=6, cap=False, radius_fn=lambda s, th: 0.013 + 0.008 * (0.5 + 0.5 * math.cos(2 * math.pi * s * 2))), "ash", "head")
-
-# =============================================================== arms: sleeves with a slight elbow bend, cuffs, mitten hands with thumbs
-for side, bone, fwd in ((-1, "arm_l", 0.025), (1, "arm_r", -0.005)):
-    sx = 0.262 * side
-    sl = [(0.225 * side, -0.01, 1.11), (sx, -0.015 + fwd * 0.3, 0.96), (sx + 0.006 * side, 0.03 + fwd, 0.825)]
-    arm_w = (lambda co, bone=bone: {bone: smoothstep(1.13, 1.04, co.z) * 0.6 + 0.4, "spine": 0.6 * (1 - smoothstep(1.13, 1.04, co.z))})
-    part(f"sleeve_{bone}", tube(sl, 0.06, n=12, radius_fn=lambda s, th: 0.056 + 0.016 * s ** 2 + 0.004 * math.sin(3 * th + side)), "linen", arm_w)
-    wx, wy = sx + 0.008 * side, 0.034 + fwd
-    part(f"cuff_{bone}", tube([(wx, wy, 0.838), (wx, wy + 0.002, 0.808)], 0.073, n=12, radius_fn=lambda s, th: 0.071 + 0.004 * math.sin(5 * th)), "timber", bone)
-    hand = blob((wx, wy + 0.008, 0.765), (0.036, 0.044, 0.05), subdiv=2, lump=0.04, seed_off=side)
-    for v in hand.verts:  # fingers curl toward the palm (palm faces the thigh)
-        if v.co.z < 0.75: v.co.x -= 0.01 * side * (0.75 - v.co.z) / 0.03
-    part(f"hand_{bone}", hand, "cream", bone)
-    part(f"thumb_{bone}", blob((wx - 0.018 * side, wy + 0.035, 0.778), (0.014, 0.016, 0.024), subdiv=2, lump=0.0), "cream", bone)
-
-# =============================================================== pack: canvas sack with flap, buckled straps, pocket; lashed bedroll
-PY = -0.258
-pk = lathe(rrect(0.172, 0.1), [(1.06, 0.79), (1.1, 0.83), (1.06, 0.97), (1.0, 1.1), (0.93, 1.17), (0.6, 1.2, (0, 0), 1.21)], n=24, center=(0, PY, 0))
-gauss_push(pk, (0.08, PY - 0.1, 0.9), (0, -1, 0), 0.012, 0.07)   # lumpy contents
-gauss_push(pk, (-0.09, PY - 0.1, 1.04), (0, -1, 0), 0.008, 0.06)
-part("pack", pk, "ash", "pack")
-flap = lathe(rrect(0.18, 0.108), [(1.0, 1.08), (1.04, 1.15), (0.98, 1.205), (0.6, 1.222, (0, 0), 1.226)], n=24, center=(0, PY, 0))
-for v in flap.verts:  # flap hangs lower on the back face with a rounded lip
-    if v.co.y < PY - 0.05 and v.co.z < 1.1: v.co.z -= 0.07 * (1 - abs(v.co.x) / 0.2) ** 0.5
-part("pack_flap", flap, "timber", "pack")
-pkt = lathe(rrect(0.11, 0.032), [(0.95, 0.84), (1.04, 0.87), (1.0, 0.96), (0.85, 0.985, (0, 0), 0.99)], n=16, center=(0, PY - 0.098, 0))
-part("pack_pocket", pkt, "ash", "pack")
-for x in (-0.085, 0.085):  # flap straps run over the top and down the back to iron buckles
-    pth = [(x, PY + 0.09, 1.215), (x, PY + 0.02, 1.235), (x, PY - 0.07, 1.225), (x, PY - 0.112, 1.17), (x, PY - 0.118, 1.07), (x, PY - 0.112, 0.95)]
-    part(f"flapstrap_{x}", tube(spline(pth, 5), 0.012, n=5, flatten=(1.8, 0.55)), "timber", "pack")
-    bk = lathe(lambda t: (0.02, 0.016), [(1.0, -0.004), (1.0, 0.004)], n=8, top_fan=False)
-    transform(bk, Matrix.Translation((x, PY - 0.12, 1.02)) @ Matrix.Rotation(math.radians(90), 4, "X"))
-    part(f"flapbuckle_{x}", bk, "iron", "pack", solidify=0.006)
-# bedroll: slightly sagging roll resting on the flap, spiral ends, lashed down by two straps around roll + pack
-RZ, RR = 1.302, 0.074
-bed = [(-0.235, PY + 0.004, RZ + 0.006), (-0.08, PY, RZ - 0.004), (0.08, PY + 0.002, RZ - 0.005), (0.235, PY - 0.004, RZ + 0.004)]
-part("bedroll", tube(bed, RR, n=16, jitter=0.03, radius_fn=lambda s, th: RR * (1 - 0.06 * (abs(s - 0.5) * 2) ** 4)), "terracotta", "pack")
-for ex in (-1, 1):  # rolled-blanket spiral visible on each end
-    sp = [Vector((ex * 0.241, PY + math.cos(a) * r, RZ + 0.005 * ex + math.sin(a) * r)) for a, r in
-          [(k * 0.45, 0.012 + 0.055 * k / 34) for k in range(35)]]
-    part(f"bed_spiral_{ex}", tube(sp, 0.0045, n=4), "timber", "pack", bevel=0.03)
-for x in (-0.15, 0.13):
-    loop_ = []
-    for k in range(13):  # over the top of the roll
-        a = math.pi * k / 12
-        loop_.append(Vector((x, PY + math.cos(a) * (RR + 0.002), RZ - 0.004 + math.sin(a) * (RR + 0.002))))
-    loop_ += [Vector((x, PY - 0.104, RZ - 0.06)), Vector((x, PY - 0.106, 1.15)), Vector((x, PY + 0.1, 1.15)), Vector((x, PY + 0.104, RZ - 0.06)), loop_[0]]
-    part(f"bedlash_{x}", tube(spline(loop_, 3, closed=True), 0.011, n=5, cap=False, flatten=(1.9, 0.6)), "timber", "pack")
-# shoulder straps: from the pack top, over the mantle, down the chest, back under the arm to the pack base
-for side in (-1, 1):
-    pts = [(0.1 * side, PY + 0.11, 1.17), (0.12 * side, -0.07, 1.228), (0.135 * side, 0.07, 1.212), (0.138 * side, 0.2, 1.13),
-           (0.142 * side, 0.238, 1.03), (0.165 * side, 0.228, 0.955), (0.245 * side, 0.09, 0.925), (0.2 * side, PY + 0.1, 0.84)]
-    part(f"strap_{side}", tube(spline(pts, 6), 0.017, n=5, flatten=(1.7, 0.55)), "ash", "spine")  # lighter leather reads against the dark mantle
-    part(f"strapbuckle_{side}", tube([(0.142 * side, 0.241, 1.05), (0.143 * side, 0.243, 1.02)], 0.02, n=6, flatten=(1.4, 0.5)), "iron", "spine")
-
-# =============================================================== hip lantern on an iron S-hook from the belt (right hip)
-LX, LY, LT = 0.09, 0.292, 0.672   # LT = roof top
-hook = [(0.045, 0.158, HIP + 0.03), (0.05, 0.19, HIP + 0.05), (0.06, 0.225, HIP + 0.04), (0.07, 0.25, HIP + 0.01),
-        (0.08, 0.272, HIP - 0.02), (LX, LY - 0.004, LT + 0.04), (LX, LY + 0.006, LT + 0.024)]
-part("hip_hook", tube(spline(hook, 5), 0.0065, n=5), "iron", "lantern_socket")
-bail = [(LX - 0.03, LY, LT - 0.006)] + [(LX - 0.03 * math.cos(math.pi * k / 8), LY, LT - 0.006 + 0.045 * math.sin(math.pi * k / 8)) for k in range(1, 8)] + [(LX + 0.03, LY, LT - 0.006)]
-part("hip_bail", tube(bail, 0.004, n=4), "iron", "lantern_socket")
-sq45 = Matrix.Translation((LX, LY, 0)) @ Matrix.Rotation(math.radians(45), 4, "Z") @ Matrix.Translation((-LX, -LY, 0))
-r = lathe(lambda t: (0.05, 0.05), [(1.0, LT - 0.04), (0.95, LT - 0.032), (0.45, LT - 0.008), (0.15, LT, (0, 0), LT + 0.005)], n=4, center=(LX, LY, 0)); transform(r, sq45)
-part("hip_lantern_roof", r, "iron", "lantern_socket")
-b = lathe(lambda t: (0.045, 0.045), [(0.9, LT - 0.158), (1.0, LT - 0.152), (1.0, LT - 0.138)], n=4, center=(LX, LY, 0), top_fan=False); transform(b, sq45)
-part("hip_lantern_base", b, "iron", "lantern_socket")
+LANT = []
+def lpart(name, bm, pal, bone, bevel=0.003):
+    ob = new_obj(name, bm, pal); stack(ob, bevel=bevel); LANT.append(ob); return ob
+# ------------------------------------------------------------------ hip lantern: iron S-hook on the belt (right hip, a touch forward), small caged lantern
+HK_TH = math.radians(132)          # angle from the back toward the right-front
+hc = center_at(BELT_Z); hr = hit_r(TORSO, HK_TH, BELT_Z)
+hook_base = Vector((hc.x + math.sin(HK_TH) * hr, hc.y - math.cos(HK_TH) * hr, BELT_Z))
+outw = Vector((math.sin(HK_TH), -math.cos(HK_TH), 0))
+LT = BELT_Z - 0.075                # lantern roof top
+LC = hook_base + outw * 0.045; LC.z = 0
+hook = [hook_base + Vector((0, 0, 0.02)), hook_base + outw * 0.012 + Vector((0, 0, 0.032)), hook_base + outw * 0.026 + Vector((0, 0, 0.018)),
+        hook_base + outw * 0.03 + Vector((0, 0, -0.012)), Vector((LC.x, LC.y, LT + 0.034)), Vector((LC.x, LC.y, LT + 0.022))]
+lpart("hip_hook", tube(spline(hook, 5), 0.0042, n=5), "iron", None, bevel=0.002)
+bail = [Vector((LC.x - 0.022 * math.cos(math.pi * k / 8), LC.y, LT - 0.004 + 0.032 * math.sin(math.pi * k / 8))) for k in range(9)]
+lpart("hip_bail", tube(bail, 0.0028, n=4), "iron", None, bevel=0.0015)
+sq45 = Matrix.Translation((LC.x, LC.y, 0)) @ Matrix.Rotation(math.radians(45), 4, "Z") @ Matrix.Translation((-LC.x, -LC.y, 0))
+r_ = lathe(lambda t: (0.036, 0.036), [(1.0, LT - 0.028), (0.95, LT - 0.022), (0.45, LT - 0.006), (0.15, LT, (0, 0), LT + 0.004)], n=4, center=(LC.x, LC.y, 0)); transform(r_, sq45)
+lpart("hip_lantern_roof", r_, "iron", None, bevel=0.003)
+b_ = lathe(lambda t: (0.032, 0.032), [(0.9, LT - 0.112), (1.0, LT - 0.108), (1.0, LT - 0.098)], n=4, center=(LC.x, LC.y, 0), top_fan=False); transform(b_, sq45)
+lpart("hip_lantern_base", b_, "iron", None, bevel=0.003)
 for k in range(4):
     a = math.radians(45 + 90 * k)
-    part(f"hip_bar_{k}", tube([(LX + math.cos(a) * 0.04, LY + math.sin(a) * 0.04, LT - 0.145), (LX + math.cos(a) * 0.038, LY + math.sin(a) * 0.038, LT - 0.036)], 0.0055, n=4), "iron", "lantern_socket")
-part("hip_glass", lathe(lambda t: (0.031, 0.031), [(1.0, LT - 0.14), (1.0, LT - 0.05), (0.4, LT - 0.042, (0, 0), LT - 0.04)], n=8, center=(LX, LY, 0)), "flame", "lantern_socket")
+    lpart(f"hip_bar_{k}", tube([(LC.x + math.cos(a) * 0.028, LC.y + math.sin(a) * 0.028, LT - 0.103), (LC.x + math.cos(a) * 0.027, LC.y + math.sin(a) * 0.027, LT - 0.026)], 0.0038, n=4), "iron", None, bevel=0.0015)
+lpart("hip_glass", lathe(lambda t: (0.022, 0.022), [(1.0, LT - 0.1), (1.0, LT - 0.036), (0.4, LT - 0.03, (0, 0), LT - 0.028)], n=8, center=(LC.x, LC.y, 0)), "flame", None, bevel=0.003)
 
-# =============================================================== bake + rig
-def bones_of(ob):
-    return ob["bone"] if ob["bone"] != "__fn__" else BONE_FN[ob.name + "_baked"]
-mesh = bake_parts(parts, ASSET, bones_of=bones_of, ao_dist=0.14, ao_strength=0.62, ao_rays=32)
-mn, mx = dims(mesh); S = 1.5 / (mx.z - mn.z)
-mesh.data.transform(Matrix.Scale(S, 4) @ Matrix.Translation((0, 0, -mn.z)))  # boot soles exactly on z=0
-BONES = [
-    ("root", (0, 0, 0), (0, 0.2, 0), None),
-    ("pelvis", (0, 0, HIP), (0, 0, 0.88), "root"),
-    ("spine", (0, 0, 0.88), (0, 0, 1.17), "pelvis"),
-    ("head", (0, 0.0, 1.19), (0, 0.0, 1.47), "spine"),
-    ("arm_l", (-0.235, 0, 1.11), (-0.27, 0.05, 0.78), "spine"),
-    ("arm_r", (0.235, 0, 1.11), (0.27, 0.02, 0.78), "spine"),
-    ("leg_l", (-0.095, 0, HIP), (-0.095, 0.0, 0.07), "pelvis"),
-    ("leg_r", (0.095, 0, HIP), (0.095, 0.0, 0.07), "pelvis"),
-    ("pack", (0, -0.2, 0.9), (0, -0.2, 1.2), "spine"),
-    ("lantern_socket", (0.065, 0.24, HIP + 0.02), (LX, LY, LT - 0.15), "pelvis"),
-]
-rig = make_armature(ASSET, BONES, scale=S)
+# ------------------------------------------------------------------ extra bones for Trailblazer Dev's sockets: pack (child of spine_03), lantern_socket (child of pelvis)
+def rest_of(p, parent):
+    return DEF[parent].inverted() @ p
+bpy.ops.object.select_all(action="DESELECT"); bpy.context.view_layer.objects.active = rig; rig.select_set(True)
+bpy.ops.object.mode_set(mode="EDIT")
+eb = rig.data.edit_bones.new("pack"); eb.head = rest_of(Vector((PK_X, PK_Y, PK_BOT)), "spine_03"); eb.tail = rest_of(Vector((PK_X, PK_Y, PK_TOP)), "spine_03")
+eb.parent = rig.data.edit_bones["spine_03"]
+eb = rig.data.edit_bones.new("lantern_socket"); eb.head = rest_of(hook_base + Vector((0, 0, 0.012)), "pelvis"); eb.tail = rest_of(Vector((LC.x, LC.y, LT - 0.1)), "pelvis")
+eb.parent = rig.data.edit_bones["pelvis"]
+bpy.ops.object.mode_set(mode="OBJECT")
+DEF["pack"] = DEF["spine_03"]; DEF["lantern_socket"] = DEF["pelvis"]
+
+# ------------------------------------------------------------------ bake accessories (palette UVs, weights), then invert the idle-pose skinning back to rest
+WFN = {ob.name: fn for ob, fn in APARTS}
+acc = bake_parts([ob for ob, _ in APARTS], "accessories", bones_of=lambda ob: WFN[ob.name], ao_rays=8)
+gidx = {g.index: g.name for g in acc.vertex_groups}
+for v in acc.data.vertices:
+    ws = [(gidx[g.group], g.weight) for g in v.groups if g.weight > 0]
+    tot = sum(w for _, w in ws) or 1.0
+    Mx = Matrix(((0,) * 4,) * 4)
+    for n, w in ws:
+        Mx = Mx + DEF[n] * (w / tot)
+    v.co = Mx.inverted() @ v.co
+ACC.append(acc)
+lant = bake_parts(LANT, "lantern", bones_of=None, ao_rays=8)
+for v in lant.data.vertices: v.co = DEF["pelvis"].inverted() @ v.co     # idle-pose placement -> rest space (rigid, no skin weights)
+for o in list(col("SOURCE").objects): bpy.data.objects.remove(o, do_unlink=True)
+sc.frame_set(0)
+
+
+# ------------------------------------------------------------------ join everything into one skinned mesh
+bpy.ops.object.select_all(action="DESELECT")
+for o in meshes + ACC: o.select_set(True)
+body = next(o for o in meshes if o.name.endswith("_Body"))
+bpy.context.view_layer.objects.active = body
+bpy.ops.object.join()
+mesh = bpy.context.view_layer.objects.active; mesh.name = ASSET; mesh.data.name = ASSET
+for m in list(mesh.modifiers):
+    if m.type == "ARMATURE": mesh.modifiers.remove(m)
+for o in (mesh, rig):
+    for c in list(o.users_collection): c.objects.unlink(o)
+    col("EXPORT").objects.link(o)
+_merge_material_slots(mesh)
 bind(mesh, rig)
+# ------------------------------------------------------------------ secondary motion on the socket bones (keys added to the UAL clips)
+def add_swing(act, bone, fn):
+    lo_, hi_ = act.frame_range; L_ = hi_ - lo_
+    pb = rig.pose.bones[bone]; pb.rotation_mode = "QUATERNION"
+    Minv = pb.bone.matrix_local.to_3x3().inverted()
+    dp = f'pose.bones["{bone}"].rotation_quaternion'
+    fcs = [act.fcurves.find(dp, index=k) or act.fcurves.new(dp, index=k, action_group=bone) for k in range(4)]
+    n = max(8, int(round(L_)))
+    for k in range(n + 1):
+        f = lo_ + L_ * k / n; ph = 2 * math.pi * k / n
+        q = Quaternion()
+        for axis, deg in fn(ph):
+            q = q @ Quaternion((Minv @ Vector(axis)).normalized(), math.radians(deg))
+        for c in range(4): fcs[c].keyframe_points.insert(f, q[c], options={"FAST"})
+    for fc in fcs: fc.update()
+X_, Y_ = (1, 0, 0), (0, 1, 0)
+add_swing(bpy.data.actions["walk"], "lantern_socket", lambda ph: [(X_, 9 * math.sin(ph - 0.6)), (Y_, 3 * math.sin(2 * ph))])
+add_swing(bpy.data.actions["walk"], "pack", lambda ph: [(X_, 1.2 * math.cos(2 * ph + 0.5))])
+add_swing(bpy.data.actions["idle"], "lantern_socket", lambda ph: [(X_, 1.5 * math.sin(ph)), (Y_, 0.8 * math.sin(ph + 1.0))])
 
-X = (1, 0, 0); Y = (0, 1, 0); Z = (0, 0, 1)
-def idle(f):  # 48 frames: weight settled on the right leg, slow breath, unhurried look around
-    t = 2 * math.pi * f / 48
-    return {
-        "pelvis": ([(Y, -2.2), (Z, 3.0)], (0.012 * S, 0, -0.004 * (1 - math.cos(t)) * S)),
-        "spine": ([(X, -2.0 - 1.2 * math.sin(t)), (Y, 2.6), (Z, -2.0)], None),
-        "head": ([(Y, -2.5), (Z, 6 * math.sin(t * 0.5) ** 3), (X, 1.2 * math.sin(t))], None),
-        "arm_l": ([(X, 2.0 + 1.5 * math.sin(t + 0.4)), (Y, -2.5)], None),
-        "arm_r": ([(X, -1.0 + 1.5 * math.sin(t + 0.7)), (Y, 1.0)], None),
-        "leg_l": ([(X, 4.0), (Y, -2.0)], None),       # relaxed free leg, knee eased forward
-        "leg_r": ([(Y, 2.2)], None),                  # standing leg stays plumb under the shifted hip
-        "pack": ([(X, -0.8 * math.sin(t))], None),
-        "lantern_socket": ([(Y, 2.2), (X, 2.0 * math.sin(t + 1.0))], None),  # hangs plumb despite hip tilt
-    }
-def walk(f):  # 24 frames = one full stride cycle (two steps), calm ~0.95 m/s, no side-to-side roll
-    t = 2 * math.pi * f / 24
-    sw = math.sin(t)
-    return {
-        "pelvis": ([(Z, 3.0 * sw)], (0, 0, (-0.036 * sw * sw + 0.004) * S)),
-        "spine": ([(X, -4.0 + 0.8 * math.cos(2 * t)), (Z, -2.2 * sw)], None),
-        "head": ([(X, 1.5 - 0.8 * math.cos(2 * t)), (Z, -0.8 * sw)], None),
-        "leg_l": ([(X, 21 * sw)], None),
-        "leg_r": ([(X, -21 * sw)], None),
-        "arm_l": ([(X, -13 * sw + 2), (Y, -2)], None),
-        "arm_r": ([(X, 13 * sw + 2), (Y, 2)], None),
-        "pack": ([(X, 1.6 * math.cos(2 * t + 0.6))], None),
-        "lantern_socket": ([(X, -7 * math.sin(t - 0.9)), (Z, 2 * math.cos(t))], None),
-    }
-a_walk = bake_action(rig, "walk", 24, walk)
-a_idle = bake_action(rig, "idle", 48, idle)
-rig.animation_data.action = a_idle
-bpy.context.scene.frame_set(0)
-save_blend(ASSET); export_glb(ASSET, [rig, mesh])
-report(ASSET, mesh, extra=f"bones={len(rig.data.bones)} clips=idle,walk scale={S:.4f}")
-def hook_(i):
-    rig.animation_data.action = a_walk if i == 2 else a_idle
-    bpy.context.scene.frame_set(6 if i == 2 else 0)
-if "--no-render" not in sys.argv:
-    render_sheet(ASSET, [mesh], view_hook=hook_, closeup_focus=(Vector((0, 0, 0.78)), 4.6), notes="  C = walk frame 6", yaw_offset=180)
-    rig.animation_data.action = a_idle; bpy.context.scene.frame_set(0); save_blend(ASSET)
+# ------------------------------------------------------------------ finalize extra clips (idle/walk fcurves are not touched)
+def _timescale(act, scale):
+    for fc in act.fcurves:
+        for kp in fc.keyframe_points:
+            kp.co[0] *= scale; kp.handle_left[0] *= scale; kp.handle_right[0] *= scale
+        fc.update()
+
+def _world_add(pb, axis, deg):
+    mw = rig.matrix_world @ pb.matrix
+    head = mw.to_translation()
+    R = Matrix.Rotation(math.radians(deg), 4, axis)
+    pb.matrix = rig.matrix_world.inverted() @ (Matrix.Translation(head) @ R @ Matrix.Translation(-head) @ mw)
+
+def _bone_names(act):
+    names = set()
+    for fc in act.fcurves:
+        if 'pose.bones["' in fc.data_path:
+            names.add(fc.data_path.split('"')[1])
+    return names
+
+def _key_bones(names, frame, also_loc=True):
+    for n in names:
+        pb = rig.pose.bones[n]
+        pb.rotation_mode = "QUATERNION"
+        pb.keyframe_insert("rotation_quaternion", frame=frame)
+        if also_loc:
+            pb.keyframe_insert("location", frame=frame)
+
+def _eval(act, frame):
+    rig.animation_data_create(); rig.animation_data.action = act
+    sc.frame_set(int(round(frame))); bpy.context.view_layer.update()
+
+def _capture(act, frame, names):
+    _eval(act, frame)
+    out = {}
+    for n in names:
+        pb = rig.pose.bones[n]
+        out[n] = (pb.rotation_quaternion.copy(), pb.location.copy())
+    return out
+
+def _apply_capture(cap):
+    for n, (q, loc) in cap.items():
+        pb = rig.pose.bones[n]; pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = q; pb.location = loc
+
+# walk_chilled: same gait as walk, 1.5x slower (32f -> 48f / 2.0s), hunched into cold/wind, in place.
+# Snapshot the time-stretched walk first, then write a fresh action so new keys cannot feed back into later evals.
+_timescale(bpy.data.actions["walk_chilled"], 1.5)
+_wc = bpy.data.actions["walk_chilled"]
+_wc_n = int(round(_wc.frame_range[1]))
+_HUNCH = (("spine_01", "X", -13), ("spine_02", "X", -10), ("spine_03", "X", -8),
+          ("neck_01", "X", -6), ("Head", "X", -4))
+_all_bones = [pb.name for pb in rig.pose.bones]
+_wc_snaps = [_capture(_wc, f, _all_bones) for f in range(_wc_n + 1)]
+_wc.name = "walk_chilled__src"
+_wc2 = bpy.data.actions.new("walk_chilled"); _wc2.use_fake_user = True
+rig.animation_data.action = _wc2
+for f, cap in enumerate(_wc_snaps):
+    _apply_capture(cap)
+    bpy.context.view_layer.update()
+    for b, ax, deg in _HUNCH:
+        _world_add(rig.pose.bones[b], ax, deg)
+    _key_bones(_all_bones, f)
+bpy.data.actions.remove(_wc)
+
+# work_swing: Sword_Attack stretched to 2.0s and the lunge damped toward idle so it reads as a
+# calm, grounded tool/axe chop rather than a fencing attack. Arm swing is kept.
+_ws = bpy.data.actions["work_swing"]
+_timescale(_ws, 48.0 / max(1e-6, _ws.frame_range[1]))
+_ws_n = 48
+_DAMP = [n for n in _all_bones if n.startswith(("thigh", "calf", "foot", "ball", "pelvis"))]
+_idle0 = _capture(bpy.data.actions["idle"], 0, _DAMP)
+_ws_snaps = [_capture(_ws, f, _all_bones) for f in range(_ws_n + 1)]
+_ws.name = "work_swing__src"
+_ws2 = bpy.data.actions.new("work_swing"); _ws2.use_fake_user = True
+rig.animation_data.action = _ws2
+for f, cap in enumerate(_ws_snaps):
+    _apply_capture(cap)
+    bpy.context.view_layer.update()
+    for n in _DAMP:
+        pb = rig.pose.bones[n]; pb.rotation_mode = "QUATERNION"
+        q0, loc0 = _idle0[n]
+        pb.rotation_quaternion = q0.slerp(pb.rotation_quaternion, 0.72)
+        pb.location = loc0.lerp(pb.location, 0.72)
+    _key_bones(_all_bones, f)
+bpy.data.actions.remove(_ws)
+
+# rest_sit: UAL Sitting_Idle_Loop, a log/stump-height sit (pelvis ~0.37 m), already a clean loop.
+bpy.data.actions["rest_sit"].use_fake_user = True
+
+# whistle: hand-keyed from idle (UAL has no whistle). Left hand (away from the right-hip lantern)
+# rises to the mouth, a short hold, and returns. 48f / 2.0s one-shot, starts and ends on idle frame 0.
+def _ik_arm(target, iters=30):
+    for _ in range(iters):
+        for bname in ("lowerarm_l", "upperarm_l"):
+            pb = rig.pose.bones[bname]
+            mw = rig.matrix_world @ pb.matrix
+            head = mw.to_translation()
+            ee = rig.matrix_world @ rig.pose.bones["hand_l"].tail
+            to_ee, to_tg = ee - head, target - head
+            if to_ee.length < 1e-6 or to_tg.length < 1e-6: continue
+            rot = to_ee.normalized().rotation_difference(to_tg.normalized())
+            if rot.angle > math.radians(20):
+                rot = Quaternion(rot.axis, math.radians(20))
+            R = rot.to_matrix().to_4x4()
+            pb.matrix = rig.matrix_world.inverted() @ (Matrix.Translation(head) @ R @ Matrix.Translation(-head) @ mw)
+        bpy.context.view_layer.update()
+
+_GESTURE = ["clavicle_l", "upperarm_l", "lowerarm_l", "hand_l",
+            "index_01_l", "index_02_l", "index_03_l",
+            "middle_01_l", "middle_02_l", "middle_03_l",
+            "ring_01_l", "ring_02_l", "ring_03_l",
+            "pinky_01_l", "pinky_02_l", "pinky_03_l",
+            "thumb_01_l", "thumb_02_l", "thumb_03_l",
+            "neck_01", "Head"]
+_all_bones = [pb.name for pb in rig.pose.bones]
+_idle_hold0 = _capture(bpy.data.actions["idle"], 0, _all_bones)
+_eval(bpy.data.actions["idle"], 0)
+_world_add(rig.pose.bones["clavicle_l"], "X", -12)
+_world_add(rig.pose.bones["Head"], "X", -8)          # chin slightly down
+_world_add(rig.pose.bones["Head"], "Z", 8)           # tilt toward the left hand
+_world_add(rig.pose.bones["neck_01"], "X", -4)
+mouth = (rig.matrix_world @ rig.pose.bones["Head"].head) + Vector((0.0, 0.09, -0.03))
+_ik_arm(mouth)
+# capture the live posed bones (do NOT re-evaluate idle — that would wipe the IK)
+_hold = {}
+for n in _GESTURE:
+    if n not in rig.pose.bones: continue
+    pb = rig.pose.bones[n]
+    _hold[n] = (pb.rotation_quaternion.copy(), pb.location.copy())
+
+def _env(f, n=48):
+    if f <= 16: return (f / 16) ** 2 * (3 - 2 * (f / 16))
+    if f >= 32: return ((48 - f) / 16) ** 2 * (3 - 2 * ((48 - f) / 16))
+    return 1.0
+
+wh = bpy.data.actions.new("whistle"); wh.use_fake_user = True
+rig.animation_data.action = wh
+for f in range(0, 49):
+    w = _env(f)
+    _apply_capture(_idle_hold0)
+    if w > 0:
+        for n, (q1, loc1) in _hold.items():
+            q0, loc0 = _idle_hold0[n]
+            pb = rig.pose.bones[n]; pb.rotation_mode = "QUATERNION"
+            pb.rotation_quaternion = q0.slerp(q1, w)
+            pb.location = loc0.lerp(loc1, w)
+    bpy.context.view_layer.update()
+    _key_bones(_all_bones, f)
+# attach the fcurves we just inserted to the whistle action (keyframe_insert uses the active action)
+wh.use_fake_user = True
+
+# socket swing on the new looping clips (idle/walk swing is already applied above and is left alone)
+add_swing(bpy.data.actions["walk_chilled"], "lantern_socket", lambda ph: [(X_, 6 * math.sin(ph - 0.6)), (Y_, 2 * math.sin(2 * ph))])
+add_swing(bpy.data.actions["walk_chilled"], "pack", lambda ph: [(X_, 0.8 * math.cos(2 * ph + 0.5))])
+add_swing(bpy.data.actions["rest_sit"], "lantern_socket", lambda ph: [(X_, 1.2 * math.sin(ph)), (Y_, 0.6 * math.sin(ph + 1.0))])
+print("[CC0] clips", ", ".join(f"{a.name}({int(round(a.frame_range[0]))}-{int(round(a.frame_range[1]))})" for a in bpy.data.actions))
+
+
+bake_ao(mesh, dist=0.12, strength=0.55, ground=True, rays=24)
+# lantern: separate rigid mesh child of the lantern_socket bone (no skin weights; hosts the OmniLight3D in Godot)
+lant.name = "lantern"; lant.data.name = "lantern"
+lant.parent = rig; lant.parent_type = "BONE"; lant.parent_bone = "lantern_socket"
+_b = rig.data.bones["lantern_socket"]
+lant.matrix_parent_inverse = (rig.matrix_world @ _b.matrix_local @ Matrix.Translation((0, _b.length, 0))).inverted()
+lant.matrix_basis = Matrix.Identity(4)
+rig.animation_data_create(); rig.animation_data.action = bpy.data.actions["idle"]
+sc.frame_start, sc.frame_end = 0, int(bpy.data.actions["idle"].frame_range[1])
+sc.frame_set(0)
+bpy.data.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
+report(ASSET, mesh, extra=f"bones={len(rig.data.bones)} clips={','.join(a.name for a in bpy.data.actions)} scale={S:.4f}")
+save_blend(ASSET)
+export_glb(ASSET, [rig, mesh, lant])
+
+if "--no-render" not in ARGS:
+    import cc0_render as R
+    def hook_(i):
+        rig.animation_data.action = bpy.data.actions["walk" if i == 2 else "idle"]
+        sc.frame_set(6 if i == 2 else 0)
+    render_sheet(ASSET, [mesh], view_hook=hook_, closeup_focus=(Vector((0, 0, 0.78)), 4.6),
+                 notes="  C = walk frame 6  |  CC0 base: Quaternius", yaw_offset=180)
+    tag = os.environ.get("CC0_TAG", "iter")
+    out = os.path.join(REPO, "art_src", "cc0_mockup", tag)
+    R.setup()
+    tiles = []
+    for name, yaw, pitch, dist, tgt, ref, lbl in R.STD:
+        R.set_clip(rig, "idle", 12)
+        tiles.append((R.shot(f"{out}/{name}.png", yaw, pitch, dist, tgt, ref), lbl))
+    for fr in (4, 12):
+        R.set_clip(rig, "walk", fr)
+        tiles.append((R.shot(f"{out}/walk_{fr}.png", 250, -8, 5.2, (0, 0, 0.76), True), f"walk frame {fr}"))
+    R.set_clip(rig, "idle", 0)
+    R.sheet(tiles, os.path.join(REPO, "art_src", "cc0_mockup", f"sheet_{tag}.png"), f"{ASSET} - {tag}", cols=4)
+    save_blend(ASSET)
