@@ -5,7 +5,7 @@ Inputs (CC0, downloaded from quaternius.itch.io; not committed, set CC0_SRC to t
   Male_Ranger.gltf  (Modular Character Outfits - Fantasy [Standard])
   Superhero_Male_FullBody.gltf  (Universal Base Characters [Standard]; only its head/eyes/brows are used)
   UAL1_Standard.glb  (Universal Animation Library [Standard]; Idle_Loop -> idle, Walk_Loop -> walk,
-                     Walk_Loop (slow + hunch) -> walk_chilled, Sword_Attack (calmer) -> work_swing,
+                     Walk_Loop (re-timed to ~1.05 m/s ground speed) -> walk, Walk_Loop (same stride, re-timed + hunch) -> walk_chilled,
                      Sitting_Idle_Loop -> rest_sit; whistle is hand-keyed from idle)
 
 blender -b --factory-startup -P tools/blender/build_char_ranger.py [-- --no-render]
@@ -49,7 +49,7 @@ CLIPS = {
 }
 for src, dst in CLIPS.items():
     a = bpy.data.actions[src]; a.name = dst; a.use_fake_user = True
-# walk_chilled starts as a copy of the un-tweaked walk; timescale + hunch happen in finalize_clips.
+# walk_chilled starts as a placeholder copy of walk; it is rebuilt in finalize_clips from the re-timed walk.
 ch = bpy.data.actions["walk"].copy(); ch.name = "walk_chilled"; ch.use_fake_user = True
 KEEP = {"idle", "walk", "walk_chilled", "work_swing", "rest_sit"}
 for a in list(bpy.data.actions):
@@ -499,7 +499,20 @@ add_swing(bpy.data.actions["walk"], "lantern_socket", lambda ph: [(X_, 9 * math.
 add_swing(bpy.data.actions["walk"], "pack", lambda ph: [(X_, 1.2 * math.cos(2 * ph + 0.5))])
 add_swing(bpy.data.actions["idle"], "lantern_socket", lambda ph: [(X_, 1.5 * math.sin(ph)), (Y_, 0.8 * math.sin(ph + 1.0))])
 
-# ------------------------------------------------------------------ finalize extra clips (idle/walk fcurves are not touched)
+# ------------------------------------------------------------------ clip-speed retarget (walk / walk_chilled)
+# Game controller walk speed is 1.05 m/s; the stock UAL Walk_Loop plants at ~0.747 m/s.
+# A longer stride was tried first, but the source walk already uses nearly the full
+# thigh+calf length at toe-off (smax ≈ 1.0), so stretching the plant would hyperextend
+# the knees or lift the planted foot. Re-timing alone keeps the gait calm and grounded
+# at a slightly quicker cadence (32f -> 23f). walk_chilled keeps the same stride and
+# is re-timed to ~0.79 m/s (31f).
+WALK_SRC_SPEED = 0.747
+WALK_TARGET = float(os.environ.get("RANGER_WALK_SPEED", "1.05"))
+WALK_FRAMES = int(os.environ.get("RANGER_WALK_FRAMES", str(int(round(32 * WALK_SRC_SPEED / WALK_TARGET)))))  # 23
+CHILLED_TARGET = float(os.environ.get("RANGER_CHILLED_SPEED", "0.79"))
+WALK_CHILLED_FRAMES = int(os.environ.get("RANGER_CHILLED_FRAMES", str(int(round(WALK_FRAMES * WALK_TARGET / CHILLED_TARGET)))))  # 31
+
+# ------------------------------------------------------------------ finalize extra clips (idle fcurves are not touched; walk legs are retargeted first)
 def _timescale(act, scale):
     for fc in act.fcurves:
         for kp in fc.keyframe_points:
@@ -544,11 +557,46 @@ def _apply_capture(cap):
         pb = rig.pose.bones[n]; pb.rotation_mode = "QUATERNION"
         pb.rotation_quaternion = q; pb.location = loc
 
-# walk_chilled: same gait as walk, 1.5x slower (32f -> 48f / 2.0s), hunched into cold/wind, in place.
+def _rebake(act, n_frames, names):
+    """Sample `act` at integer frames 0..n_frames and rewrite it with LINEAR keys
+    so a re-timed loop lands cleanly on the 24 fps grid."""
+    snaps = [_capture(act, f, names) for f in range(n_frames + 1)]
+    baked = bpy.data.actions.new(act.name + "__rebake")
+    baked.use_fake_user = True
+    rig.animation_data_create()
+    rig.animation_data.action = baked
+    for f, cap in enumerate(snaps):
+        _apply_capture(cap)
+        _key_bones(names, f)
+    for fc in baked.fcurves:
+        for kp in fc.keyframe_points:
+            kp.interpolation = "LINEAR"
+        fc.update()
+    old_name = act.name
+    act.use_fake_user = False
+    bpy.data.actions.remove(act)
+    baked.name = old_name
+    baked.use_fake_user = True
+    return baked
+
+# Re-time walk (same stride, shorter cycle) and rebuild walk_chilled from it.
+_all_bones = [pb.name for pb in rig.pose.bones]
+_walk = bpy.data.actions["walk"]
+_timescale(_walk, WALK_FRAMES / 32.0)
+_rebake(_walk, WALK_FRAMES, _all_bones)
+print(f"[CC0] re-timed walk {32}f -> {WALK_FRAMES}f (target {WALK_TARGET} m/s)")
+
+# walk_chilled: same stride as the re-timed walk, slower, hunched into cold/wind, in place.
 # Snapshot the time-stretched walk first, then write a fresh action so new keys cannot feed back into later evals.
-_timescale(bpy.data.actions["walk_chilled"], 1.5)
-_wc = bpy.data.actions["walk_chilled"]
-_wc_n = int(round(_wc.frame_range[1]))
+if "walk_chilled" in bpy.data.actions:
+    bpy.data.actions.remove(bpy.data.actions["walk_chilled"])
+_wc = bpy.data.actions["walk"].copy(); _wc.name = "walk_chilled"; _wc.use_fake_user = True
+# drop inherited socket swing — add_swing writes a fresh loop after finalize
+for fc in list(_wc.fcurves):
+    if 'pose.bones["lantern_socket"]' in fc.data_path or 'pose.bones["pack"]' in fc.data_path:
+        _wc.fcurves.remove(fc)
+_timescale(_wc, WALK_CHILLED_FRAMES / float(WALK_FRAMES))
+_wc_n = WALK_CHILLED_FRAMES
 _HUNCH = (("spine_01", "X", -13), ("spine_02", "X", -10), ("spine_03", "X", -8),
           ("neck_01", "X", -6), ("Head", "X", -4))
 _all_bones = [pb.name for pb in rig.pose.bones]

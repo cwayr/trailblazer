@@ -17,7 +17,8 @@ and `tools/blender/build_char_dog_codebuilt.py` (previews: `../previews/preview_
 - Official 4-view: `../previews/preview_char_dog.png`. Pose check: `../previews/posecheck_char_dog.png`.
 - Approval-trail renders in this folder: `compare_old_vs_cc0.png`, `compare_v3_vs_v4.png`, `hero_char_dog_cc0_v4.png`
   (sitting beside the official ranger and the 1.5 m reference), `sheet_v4.png`, `clip_poses_v4.png`,
-  `shake_views_v4.png`. Earlier passes: `sheet_v2.png` / `clip_poses_v2.png` / `hero_char_dog_cc0_v2.png`,
+  `shake_views_v4.png`. Clip-speed pass: `clip_poses_clipfix.png`, `../../clip_speeds/SPEEDS.md`,
+  `../../clip_speeds/dog_locomotion_side.png`. Earlier passes: `sheet_v2.png` / `clip_poses_v2.png` / `hero_char_dog_cc0_v2.png`,
   `sheet_v3.png` / `clip_poses_v3.png` / `hero_char_dog_cc0_v3.png`, `poses_v1.png`, `probe_v1.png`.
 - Base: "Husky" from Quaternius' **Ultimate Animated Animal Pack** (CC0 1.0).
   Sources: https://quaternius.com/packs/ultimateanimatedanimals.html and https://poly.pizza/m/wcWiuEqwzq.
@@ -54,9 +55,9 @@ were removed. Do not retarget with `SkeletonProfileHumanoid`.
 ## Clips (24 fps, rest pose = standing)
 | Clip | Frames / s | Loop | Built from |
 |---|---|---|---|
-| `idle_sit` | 72 / 3.0 s | yes | Hand-keyed. Rump lowered 0.27 m and the body pitched up 34° around the hips. Front paws planted, hind paws tucked forward, legs solved with IK and baked. Slow breathing, a look left and right, and a tail sweep on the ground. |
-| `trot` | 18 / 0.75 s | yes, **in place** | A real two-beat diagonal trot. The source Walk's leg cycle is re-phased so FL+BR move together and FR+BL move together half a cycle later (measured: FL/BR foot-height correlation 0.96, FR/BL 0.91, FL/FR −0.78). A hand-keyed body bob (twice per cycle), slight roll, a steadied head, tail sway and a little ear bounce sit on top. **Match ground speed to about 0.6–0.8 m/s in Godot.** |
-| `sniff_track` | 32 / 1.333 s | yes, **in place** | Source `Walk` slowed down, with the neck and head lowered toward the trail, a side-to-side sweep and quick sniff twitches. |
+| `idle_sit` | 72 / 3.0 s | yes | Hand-keyed. Rump lowered 0.27 m, then Body lifted 4.0 cm so the evaluated mesh stays at y ≥ 0 (the tail tip had been dipping 3.8 cm through the ground). Body pitched up 34° around the hips. Front paws planted, hind paws tucked forward, legs solved with IK and baked. Slow breathing, a look left and right, and a tail sweep just above the ground. |
+| `trot` | 18 / 0.75 s | yes, **in place** | A real two-beat diagonal trot. The source Walk's leg cycle is re-phased so FL+BR move together and FR+BL move together half a cycle later. Front stride was lengthened (hind slightly scaled) with paw-target IK so all four toes travel at **~1.05 m/s** (within 15% of each other). Play at 1.0×. A hand-keyed body bob (twice per cycle), slight roll, a steadied head, tail sway and a little ear bounce sit on top. |
+| `sniff_track` | 32 / 1.333 s | yes, **in place** | Source `Walk` slowed down, with the neck and head lowered toward the trail, a side-to-side sweep and quick sniff twitches. Paw Y-travel is scaled with IK so all four toes travel at **~0.50 m/s**. Play at 1.0×. |
 | `shake_dry` | 36 / 1.5 s | one-shot (starts and ends standing) | Hand-keyed with planted-paw IK. A roll-and-yaw wave travels nose to tail at about 2.3 Hz (head ±42° yaw, torso counter-yaw, tail ±50°), the body shifts ±2.8 cm sideways and shivers vertically, the ears flop ±60°, and the front paws lift in turn. Reads from the side and from the top-down camera (`shake_views_v4.png`). |
 | `bark_alert` | 36 / 1.5 s | yes | Source `Idle` legs. Ears lifted, head level, tail raised, two short barks (head snap and chest recoil) at f10 and f22. |
 
@@ -96,7 +97,7 @@ were removed. Do not retarget with `SkeletonProfileHumanoid`.
 - `trot` is a two-beat diagonal gait but has no suspension phase, and the foot lift is modest (about 4 cm front, 7 cm hind) so it stays calm.
 - `shake_dry` front paws can cross slightly at the peak of the wave. Hind paws stay planted.
 - The ears are now rigid-looking flaps. They flop as chains of four bones, so extreme ear rotations can pinch the flap.
-- In `idle_sit` the hind legs are tucked forward and slightly splayed, and the tail lies flat, so it can clip into
-  uneven ground.
+- In `idle_sit` the hind legs are tucked forward and slightly splayed, and the tail lies just above a flat ground plane (Body was lifted 4 cm so the mesh no longer dips through y = 0). The tail can still clip into uneven ground.
+- On `trot` and `sniff_track` the front-right toe mesh can dip about 5 cm when the paw pitches down (the toe bone stays at z ≈ 0.024 m). This is pre-existing and was not part of the clip-speed pass.
 - AO is baked in the standing pose.
 - The neckerchief is skinned with nearest-surface weights. Extreme neck bends could make it touch the chest.

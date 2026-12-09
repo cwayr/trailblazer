@@ -357,13 +357,16 @@ def ease(x): x = max(0.0, min(1.0, x)); return x * x * (3 - 2 * x)
 SIN = lambda f, n, ph=0.0: math.sin(2 * math.pi * f / n + ph)
 REST = {pb.name: (rig.matrix_world.inverted() @ rig.matrix_world) @ pb.bone.matrix_local for pb in PB}
 hip = bpos("Back"); HIP_DROP = float(os.environ.get("DOG_SIT_DROP", "0.27")); SIT_PITCH = float(os.environ.get("DOG_SIT_PITCH", "34"))
+# idle_sit mesh was dipping to y = -0.038 (tail tip through the ground). Lift Body this much
+# so the evaluated mesh stays at y >= 0; paws stay on their planted IK targets.
+SIT_LIFT = float(os.environ.get("DOG_SIT_LIFT", "0.040"))
 def pivot(Mx, p, axis, deg, move=Vector()):
     return Matrix.Translation(p + move) @ Matrix.Rotation(math.radians(deg), 4, Vector(axis)) @ Matrix.Translation(-p) @ Mx
 
 mid = Vector((0, 0.5 * (bpos("Back").y + bpos("Torso3").y), 0.42))     # roll/yaw pivot, mid-body
 # idle_sit: rump down, chest up, front legs straight, hind paws tucked forward; slow breath, look-around, tail sweep on the ground
 def sit_ik(f):
-    body_m = pivot(REST["Body"], hip, X_, SIT_PITCH, Vector((0, 0.02, -HIP_DROP)))
+    body_m = pivot(REST["Body"], hip, X_, SIT_PITCH, Vector((0, 0.02, -HIP_DROP + SIT_LIFT)))
     out = {"Body": body_m}
     for s_ in ("L", "R"):
         pf = REST[f"IKFrontLeg.{s_}"]; out[f"IKFrontLeg.{s_}"] = Matrix.Translation((0, 0.035, 0)) @ pf
@@ -399,14 +402,47 @@ def trot_offs(f):
             "Torso3": [(Y_, -1.0 * math.sin(w))], "Tail1": [(Z_, 9 * math.sin(w + 1.2)), (X_, 4 * math.cos(4 * math.pi * ph))], "Tail2": [(Z_, 7 * math.sin(w + 1.7))],
             "Tail3": [(Z_, 6 * math.sin(w + 2.2))],
             "Ear1.L": [(Y_, 3.0 * math.cos(4 * math.pi * ph + 0.9))], "Ear1.R": [(Y_, -3.0 * math.cos(4 * math.pi * ph + 0.9))]}
-CLIPS.append(compose("trot", TROT_N, trot_src, None, trot_offs))
+# Paw Y-travel scales, measured against a 2 mm contact window (same method as
+# tools/blender/measure_clip_speeds.py). Front stride was short of the hind
+# (~0.65 vs ~1.06 m/s on trot; ~0.36 vs ~0.55 on sniff). Bring all four toes
+# within 15% of the target (trot ~1.05 m/s, sniff ~0.50 m/s).
+TROT_PAW_SCALE = {
+    "IKFrontLeg.L": float(os.environ.get("DOG_TROT_FL", "1.60")),
+    "IKFrontLeg.R": float(os.environ.get("DOG_TROT_FR", "1.62")),
+    "IKBackLeg.L":  float(os.environ.get("DOG_TROT_BL", "0.95")),
+    "IKBackLeg.R":  float(os.environ.get("DOG_TROT_BR", "1.03")),
+}
+SNIFF_PAW_SCALE = {
+    "IKFrontLeg.L": float(os.environ.get("DOG_SNIFF_FL", "1.42")),
+    "IKFrontLeg.R": float(os.environ.get("DOG_SNIFF_FR", "1.37")),
+    "IKBackLeg.L":  float(os.environ.get("DOG_SNIFF_BL", "0.93")),
+    "IKBackLeg.R":  float(os.environ.get("DOG_SNIFF_BR", "0.89")),
+}
+
+def paw_y_ik(scales):
+    """After the source pose is applied, scale each paw's armature-space Y (toes
+    are children of the IK paw bones, so they travel with them) and let the
+    existing leg IK reach the new plant."""
+    def ik(f):
+        bpy.context.view_layer.update()
+        out = {}
+        for bn, s in scales.items():
+            M = PB[bn].matrix.copy()
+            t = M.translation.copy()
+            t.y *= s
+            M.translation = t
+            out[bn] = M
+        return out
+    return ik
+
+CLIPS.append(compose("trot", TROT_N, trot_src, None, trot_offs, paw_y_ik(TROT_PAW_SCALE)))
 # sniff_track: slower walk with the nose down on the trail, sweeping side to side, quick sniffs
 def sniff_offs(f):
     n = 32; sweep = 9 * SIN(f, n); sn = 2.2 * math.sin(2 * math.pi * f / 4) * max(0.0, SIN(f, n / 2, 0.5))
     return {"Torso3": [(X_, -10)], "Neck1": [(X_, -22)], "Neck2": [(X_, -22), (Z_, sweep * 0.4)], "Neck3": [(X_, -14), (Z_, sweep * 0.6)],
             "Head": [(X_, -8 + sn), (Z_, sweep * 0.5)], "Tail1": [(X_, 18), (Z_, 6 * SIN(f, n / 2))],
             "Ear1.L": [(X_, -6)], "Ear1.R": [(X_, -6)]}
-CLIPS.append(compose("sniff_track", 32, WALK, lambda f: f * WN / 32, sniff_offs))
+CLIPS.append(compose("sniff_track", 32, WALK, lambda f: f * WN / 32, sniff_offs, paw_y_ik(SNIFF_PAW_SCALE)))
 # shake_dry: stronger rolling wave from nose to tail (roll about the spine + yaw so it reads from the side AND from above), big ear flop and
 # tail whip, a quick vertical shiver, front paws lift in turn. Paws are IK-planted, so the shoulders no longer drag the feet sideways.
 IDLE = SRC_CLIPS["Idle"]
