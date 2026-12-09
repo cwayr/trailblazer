@@ -4,17 +4,27 @@
 [ext_resource type="Script" path="res://scripts/characters/CharacterClipDriver.gd" id="2_script"]
 
 [sub_resource type="CapsuleShape3D" id="Capsule_actor"]
-radius = 0.24
-height = 0.62
+radius = 0.20
+height = 0.725
 
 [node name="CharDog" type="Node3D"]
 script = ExtResource("2_script")
-idle_clip = "idle_sit"
-move_clip = "trot"
-authored_move_speed = 1.0
+idle_clip = &"idle_sit"
+move_clip = &"trot"
+authored_move_speeds = Dictionary[StringName, float]({
+&"sniff_track": 0.481,
+&"trot": 0.889
+})
+playback_scale_limits = Dictionary[StringName, Vector2]({
+&"sniff_track": Vector2(0.80, 1.25),
+&"trot": Vector2(0.85, 1.30)
+})
+extra_clips = Array[StringName]([&"bark_alert", &"shake_dry"])
+catch_up_playback_scale = 1.73
+idle_visual_lift = 0.038
 
 [node name="Visual" parent="." instance=ExtResource("1_model")]
 
 [node name="ActorCollision" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.31, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3625, 0)
 shape = SubResource("Capsule_actor")

@@ -16,7 +16,7 @@ Dimensions are the exported mesh bounds in meters: **W** = X, **D** = depth (God
 
 ## Pipeline Notes (Beauty Corner pack, Nov 2026)
 
-Godot calibration scene: `res://scenes/islands/beauty_corner.tscn`. Embedded palette copies are discarded on import (`gltf/embedded_image_handling = Discard All Textures`) and surfaces use the shared `matte_*.tres` materials. Character clips import at 24 fps with loop mode Linear.
+Godot calibration scene: `res://scenes/islands/beauty_corner.tscn`. Embedded palette copies are discarded on import (`gltf/embedded_image_handling = Discard All Textures`) and surfaces use the shared `matte_*.tres` materials. Character clips import at 24 fps. Looping clips use Linear and one-shots use None.
 
 - **Sources:** `art_src/blend/<asset>.blend` (live modifier stack in `SOURCE`, baked export mesh in `EXPORT`, preview camera, lights and 1.5m reference in `PREVIEW_ONLY`). Rebuild everything with `tools/blender/build_all.sh` (Blender 4.2 LTS, headless). `art_src/` and `tools/` have a `.gdignore` so Godot skips them.
 - **Palette:** UVs collapse into the center ±0.025 UV of each cell of `assets/materials/master_palette.png` (4×4 grid of 16px cells). Exported samplers are `NEAREST`. Each `.glb` embeds the same 64×64 palette so it previews correctly in any viewer. In Godot, override surfaces with the matching `assets/materials/matte_*.tres` (surface material names already match: `matte_world`, `matte_foliage`, `matte_iron`, `matte_flame`). Also set the import option *Embedded Image Handling* to *Discard All Textures* or *Embed*, so Godot doesn't extract duplicate palette PNGs.

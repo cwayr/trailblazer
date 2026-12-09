@@ -2,26 +2,30 @@
 class_name CharacterClipDriver
 extends Node3D
 
-## Plays the authored idle/move clips on an imported character.
-## RangerController and DogCompanion instance this scene and adopt
-## ActorCollision onto their own CharacterBody3D. The body is what
-## carries layer 4; this node stays a visual.
+## Plays the imported clips on a visual. The controllers adopt ActorCollision
+## onto their own CharacterBody3D, which carries the actors collision layer.
 
-@export var idle_clip: String = "idle"
-@export var move_clip: String = "walk"
-@export var authored_move_speed: float = 0.95
-@export var max_playback_scale: float = 1.35
-@export var move_threshold: float = 0.25
+const BLEND_TIME := 0.14
+const MOVE_THRESHOLD := 0.16
 
-## Read by the controllers so they yaw this node and leave bob/roll to the clip.
-var drives_authored_clips: bool = true
+@export var idle_clip: StringName = &"idle"
+@export var move_clip: StringName = &"walk"
+@export var authored_move_speeds: Dictionary[StringName, float] = {}
+@export var extra_clips: Array[StringName] = []
+@export var playback_scale_limits: Dictionary[StringName, Vector2] = {}
+@export var catch_up_playback_scale: float = 0.0
+@export var idle_visual_lift: float = 0.0
 
 var _player: AnimationPlayer
-var _active_clip: String = ""
-var _warned: Dictionary = {}
+var _model: Node3D
+var _model_base_y := 0.0
+var _state_clip: StringName
+var _state_speed_scale := 1.0
+var _oneshot_clip: StringName
+var _warned: Dictionary[StringName, bool] = {}
 
 
-static func attach_to_body(body: CharacterBody3D, scene_path: String) -> Node3D:
+static func attach_to_body(body: CharacterBody3D, scene_path: String) -> CharacterClipDriver:
 	if not ResourceLoader.exists(scene_path):
 		push_warning("CharacterClipDriver: missing character scene %s." % scene_path)
 		return null
@@ -29,9 +33,12 @@ static func attach_to_body(body: CharacterBody3D, scene_path: String) -> Node3D:
 	if packed == null:
 		push_warning("CharacterClipDriver: could not load %s." % scene_path)
 		return null
-	var visual := packed.instantiate() as Node3D
+	var instance := packed.instantiate()
+	var visual := instance as CharacterClipDriver
 	if visual == null:
-		push_warning("CharacterClipDriver: %s did not instance a Node3D." % scene_path)
+		push_warning("CharacterClipDriver: %s has no CharacterClipDriver." % scene_path)
+		if instance != null:
+			instance.free()
 		return null
 	visual.name = "GlbVisual"
 	body.add_child(visual)
@@ -55,68 +62,127 @@ static func attach_to_body(body: CharacterBody3D, scene_path: String) -> Node3D:
 
 func _ready() -> void:
 	MatteSurfaceLibrary.apply(self)
+	set_process(false)
 	if Engine.is_editor_hint():
 		return
 	_player = find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if _player == null:
-		push_warning("CharacterClipDriver: no AnimationPlayer under %s; staying on the bind pose." % name)
+		push_warning("CharacterClipDriver: no AnimationPlayer in %s." % scene_file_path)
 		return
-	_force_linear_loops()
-	_play(_resolve(idle_clip))
+	_player.animation_finished.connect(_on_animation_finished)
+	for clip in [idle_clip, move_clip] + authored_move_speeds.keys() + extra_clips:
+		_resolve(clip)
+	set_locomotion(0.0)
+	_player.advance(0.0)
+	if idle_visual_lift > 0.0:
+		_model = get_node_or_null("Visual") as Node3D
+		if _model != null:
+			_model_base_y = _model.position.y
+			_process(BLEND_TIME)
+			set_process(true)
 
 
-func _physics_process(_delta: float) -> void:
-	if _player == null or Engine.is_editor_hint():
+func _process(delta: float) -> void:
+	var lift := idle_visual_lift if _player.current_animation == idle_clip else 0.0
+	_model.position.y = move_toward(_model.position.y, _model_base_y + lift,
+		idle_visual_lift * delta / BLEND_TIME)
+
+
+func set_locomotion(speed: float, moving_clip: StringName = &"", stopped_clip: StringName = &"",
+		catching_up: bool = false) -> void:
+	if _player == null:
 		return
-	var body := _find_body()
-	var speed := 0.0
-	if body != null:
-		speed = Vector2(body.velocity.x, body.velocity.z).length()
-	var moving := speed > move_threshold
-	var clip := _resolve(move_clip if moving else idle_clip)
+	if moving_clip == &"":
+		moving_clip = move_clip
+	if stopped_clip == &"":
+		stopped_clip = idle_clip
+	var moving := speed > MOVE_THRESHOLD
+	_state_clip = _resolve(moving_clip if moving else stopped_clip)
+	_state_speed_scale = 1.0
+	if moving and authored_move_speeds.has(_state_clip):
+		var limits := _playback_limits(_state_clip)
+		var max_scale := maxf(limits.y, catch_up_playback_scale) if catching_up else limits.y
+		_state_speed_scale = clampf(speed / authored_move_speeds[_state_clip], limits.x, max_scale)
+	if not is_playing_oneshot():
+		_play_state()
+
+
+func get_locomotion_speed_range(clip: StringName) -> Vector2:
+	return _playback_limits(clip) * authored_move_speeds.get(clip, 0.0)
+
+
+func _playback_limits(clip: StringName) -> Vector2:
+	return playback_scale_limits.get(clip, Vector2(0.80, 1.25))
+
+
+func hold_locomotion() -> void:
+	_state_speed_scale = 0.0
+	if _player != null and not is_playing_oneshot():
+		_player.speed_scale = 0.0
+
+
+func play_oneshot(clip: StringName) -> bool:
+	if _player == null or clip == &"":
+		return false
+	var resolved := _resolve(clip)
+	if resolved != clip:
+		if not is_playing_oneshot():
+			_play(resolved)
+			_player.speed_scale = 1.0
+		return false
+	if _player.get_animation(clip).loop_mode != Animation.LOOP_NONE:
+		_warn_once(&"looping_oneshot/" + clip,
+			"CharacterClipDriver: clip '%s' in %s loops and cannot play as a one-shot." % [clip, scene_file_path])
+		return false
+	if is_playing_oneshot():
+		return false
+	_oneshot_clip = clip
+	_player.speed_scale = 1.0
 	_play(clip)
-	if moving and authored_move_speed > 0.01:
-		_player.speed_scale = clampf(speed / authored_move_speed, 0.75, max_playback_scale)
-	else:
-		_player.speed_scale = 1.0
+	return true
 
 
-func _find_body() -> CharacterBody3D:
-	var node: Node = self
-	while node != null:
-		if node is CharacterBody3D:
-			return node as CharacterBody3D
-		node = node.get_parent()
-	return null
+func is_playing_oneshot(clip: StringName = &"") -> bool:
+	return _oneshot_clip != &"" and (clip == &"" or clip == _oneshot_clip)
 
 
-func _force_linear_loops() -> void:
-	for anim_name in _player.get_animation_list():
-		if anim_name == "RESET":
-			continue
-		var anim := _player.get_animation(anim_name)
-		if anim != null:
-			anim.loop_mode = Animation.LOOP_LINEAR
+func get_oneshot_length() -> float:
+	return _player.get_animation(_oneshot_clip).length if is_playing_oneshot() else 0.0
 
 
-func _resolve(clip: String) -> String:
-	if clip.is_empty():
-		return ""
+func get_oneshot_position() -> float:
+	return _player.current_animation_position if is_playing_oneshot() else 0.0
+
+
+func cancel_oneshot() -> void:
+	if is_playing_oneshot():
+		_oneshot_clip = &""
+		_play_state()
+
+
+func _on_animation_finished(clip: StringName) -> void:
+	if clip == _oneshot_clip:
+		cancel_oneshot()
+
+
+func _resolve(clip: StringName) -> StringName:
 	if _player.has_animation(clip):
 		return clip
-	if not _warned.has(clip):
-		_warned[clip] = true
-		push_warning("CharacterClipDriver: clip '%s' is missing on %s; falling back to '%s'." % [clip, name, idle_clip])
-	if clip != idle_clip and _player.has_animation(idle_clip):
-		return idle_clip
-	if not _player.has_animation(idle_clip) and not _warned.has("__no_idle"):
-		_warned["__no_idle"] = true
-		push_warning("CharacterClipDriver: idle clip '%s' is also missing on %s." % [idle_clip, name])
-	return ""
+	_warn_once(clip, "CharacterClipDriver: missing clip '%s' in %s (idle: '%s')." % [clip, scene_file_path, idle_clip])
+	return idle_clip if _player.has_animation(idle_clip) else &""
 
 
-func _play(clip: String) -> void:
-	if clip.is_empty() or clip == _active_clip:
-		return
-	_player.play(clip)
-	_active_clip = clip
+func _warn_once(key: StringName, message: String) -> void:
+	if not _warned.has(key):
+		_warned[key] = true
+		push_warning(message)
+
+
+func _play_state() -> void:
+	_play(_state_clip)
+	_player.speed_scale = _state_speed_scale
+
+
+func _play(clip: StringName) -> void:
+	if clip != &"" and (clip != _player.current_animation or not _player.is_playing()):
+		_player.play(clip, BLEND_TIME)

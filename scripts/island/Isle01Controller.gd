@@ -40,6 +40,7 @@ func _assemble_island() -> void:
 	dog.name = "DogCompanion"
 	dog.ranger = ranger
 	dog.island_terrain = island_terrain
+	dog.weather_manager = weather_manager
 	dog.position = Vector3(-8.4, island_terrain.get_height_at(-8.4, 7.2) + 0.1, 7.2)
 	add_child(dog)
 
@@ -174,6 +175,7 @@ func _on_warm_retreat(respawn_pos: Vector3) -> void:
 	hud.play_warm_retreat_fade(func():
 		ranger.complete_warm_retreat(respawn_pos)
 		dog.global_position = respawn_pos + Vector3(-1.0, 0.0, 0.8)
+		dog.reset_behavior()
 		build_manager.refill_pack_charges(true)
 		hud.show_toast("Warm Retreat — Back by the hearth")
 	)

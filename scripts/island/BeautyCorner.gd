@@ -96,6 +96,7 @@ func _wire_camp() -> void:
 	ranger.camera_rig = camera_rig
 
 	dog.ranger = ranger
+	dog.weather_manager = weather_manager
 	ranger.last_lit_hearth = hearth
 
 	var hud_scene: PackedScene = load("res://ui/hud_pack_charges.tscn")
@@ -179,5 +180,6 @@ func _on_warm_retreat(respawn_pos: Vector3) -> void:
 	hud.play_warm_retreat_fade(func() -> void:
 		ranger.complete_warm_retreat(respawn_pos)
 		dog.global_position = respawn_pos + Vector3(1.1, 0.0, 0.6)
+		dog.reset_behavior()
 		hud.show_toast("Warm Retreat — back by the hearth")
 	)
