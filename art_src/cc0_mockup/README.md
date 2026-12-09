@@ -36,13 +36,13 @@ and `lantern_socket` (child of `pelvis`): **67 bones**. This breaks the locked 1
 
 - **Clips present** (24 fps):
   - `idle` — UAL Idle_Loop, 60f / 2.5 s, loop. Unchanged.
-  - `walk` — UAL Walk_Loop, 32f / 1.333 s, in place, loop. Unchanged.
-  - `walk_chilled` — derived from Walk_Loop, 48f / 2.0 s, in place, loop. Time-scaled 1.5× and hunched forward (spine / neck / head) so it reads as walking into cold or wind. Smaller lantern/pack swing than `walk`.
+  - `walk` — UAL Walk_Loop re-timed to 23f / 0.958 s, in place, loop, ~1.05 m/s at 1.0×. The stride was not lengthened: the source walk already uses nearly the full thigh+calf length at toe-off, and stretching the plant hyperextended the knees. Cadence is about 125 steps/min (was 90).
+  - `walk_chilled` — derived from the re-timed walk, 31f / 1.292 s, in place, loop, ~0.79 m/s at 1.0×. Same stride, hunched forward (spine / neck / head) so it reads as walking into cold or wind. Smaller lantern/pack swing than `walk`.
   - `work_swing` — UAL Sword_Attack, 48f / 2.0 s, one-shot. Slowed to 2 s and the lunge damped 28% toward idle so it is a calm, grounded tool/axe chop rather than a fencing attack. Starts and ends near a standing pose.
   - `whistle` — hand-keyed from idle (UAL has no whistle clip), 48f / 2.0 s, one-shot. The left hand (away from the right-hip lantern) rises to the mouth under the hood brim, holds, and returns. Starts and ends on idle frame 0.
   - `rest_sit` — UAL Sitting_Idle_Loop, 40f / 1.667 s, loop. A log/stump-height sit (pelvis ~0.37 m), not a cross-legged ground sit, so the pack stays off the ground. Gentle lantern swing.
 - Set loop mode = Linear on `idle`, `walk`, `walk_chilled` and `rest_sit`. Play `work_swing` and `whistle` once; they return near idle for blending.
-- Pose-check (a few frames per clip): `../previews/posecheck_char_ranger_clips.png`.
+- Pose-check (a few frames per clip): `../previews/posecheck_char_ranger_clips.png`. Ground-speed table and walk side sheet: `../clip_speeds/SPEEDS.md`, `../clip_speeds/ranger_walk_side.png`.
 - **Rest pose** is the base's T-pose (arms outstretched), so the rest-pose bounding box is **1.389 × 0.527 × 1.500 m**. Play `idle` on import rather than leaving the bind/RESET pose on screen. In-game idle is narrower than 1.389 m.
 - **Facing:** +Y in Blender = **−Z in Godot**, matching `RangerController`.
 - **Lantern:** a separate rigid, skinless mesh named `lantern`, child of the `lantern_socket` joint (itself a child of `pelvis`). Parent the `#FFB35C` OmniLight3D to `lantern` or `lantern_socket` — do not skin a light to the body mesh. The socket already has a little swing in `idle` and `walk`.
