@@ -1,0 +1,40 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/models/char_ranger.glb" id="1_model"]
+[ext_resource type="Script" path="res://scripts/characters/CharacterClipDriver.gd" id="2_script"]
+[ext_resource type="Script" path="res://scripts/utils/FlickerLight.gd" id="3_flicker"]
+
+[sub_resource type="CapsuleShape3D" id="Capsule_actor"]
+radius = 0.34
+height = 1.5
+
+[node name="CharRanger" type="Node3D"]
+script = ExtResource("2_script")
+authored_move_speeds = Dictionary[StringName, float]({
+&"walk": 1.035,
+&"walk_chilled": 0.771
+})
+playback_scale_limits = Dictionary[StringName, Vector2]({
+&"walk": Vector2(0.72, 1.10),
+&"walk_chilled": Vector2(0.72, 1.10)
+})
+extra_clips = Array[StringName]([&"work_swing", &"whistle", &"rest_sit"])
+
+[node name="Visual" parent="." instance=ExtResource("1_model")]
+
+[node name="ActorCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0)
+shape = SubResource("Capsule_actor")
+
+[node name="LanternAttachment" type="BoneAttachment3D" parent="."]
+use_external_skeleton = true
+external_skeleton = NodePath("../Visual/char_ranger_rig/Skeleton3D")
+bone_name = "lantern_socket"
+
+[node name="HipLight" type="OmniLight3D" parent="LanternAttachment"]
+position = Vector3(0.00381, 0.158126, 0.007001)
+light_color = Color(1, 0.701961, 0.360784, 1)
+light_energy = 1.15
+omni_range = 7.5
+script = ExtResource("3_flicker")
+base_energy = 1.15

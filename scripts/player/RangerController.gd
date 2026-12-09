@@ -8,13 +8,16 @@ signal interact_triggered(interact_type: String, target: Node)
 signal whistled(origin: Vector3)
 signal warm_retreat_triggered(respawn_pos: Vector3)
 
-const BASE_SPEED := 4.4
+const BASE_SPEED := 1.05
 const CHILLED_SPEED_MULT := 0.75
 const WATER_SPEED_MULT := 0.72
 const GRAVITY := 18.0
 const MAX_WARMTH := 100.0
 const CHILLED_THRESHOLD := 40.0
 const SHELTER_RECOVERY_RATE := 18.0
+const WHISTLE_CANCEL_TIME := 0.4
+const WHISTLE_STOP_SPEED := 0.035
+const WORK_IMPACT_FRACTION := 0.6
 
 var warmth: float = MAX_WARMTH
 var is_chilled: bool = false
@@ -32,12 +35,14 @@ var island_terrain: IslandTerrain
 var weather_drain_rate: float = 0.0
 
 var _visual_root: Node3D
+var _clips: CharacterClipDriver
 var _hip_lantern: FlickerLight
 var _shelter_detector: Area3D
 var _interact_detector: Area3D
 var _walk_phase: float = 0.0
-var _step_timer: float = 0.0
+var _step_distance: float = 0.0
 var _swing_timer: float = 0.0
+var _whistle_pending := false
 
 func _ready() -> void:
 	collision_layer = 1 << 3 # Layer 4: actors
@@ -45,15 +50,20 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(42.0)
 
 	_build_collider_and_detectors()
-	_build_ranger_mesh()
+	_clips = CharacterClipDriver.attach_to_body(self, "res://scenes/characters/char_ranger.tscn")
+	if _clips != null:
+		_visual_root = _clips
+		_hip_lantern = _clips.get_node_or_null("LanternAttachment/HipLight") as FlickerLight
+	else:
+		_build_ranger_mesh()
 
 func _build_collider_and_detectors() -> void:
 	var cshape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.34
-	cap.height = 1.45
+	cap.height = 1.5
 	cshape.shape = cap
-	cshape.position = Vector3(0.0, 0.725, 0.0)
+	cshape.position = Vector3(0.0, 0.75, 0.0)
 	add_child(cshape)
 
 	# Detector for Layer 6 shelter_zones
@@ -129,32 +139,57 @@ func _build_ranger_mesh() -> void:
 	_visual_root.add_child(_hip_lantern)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if input_locked or is_retreating:
+	if input_locked or is_retreating or _whistle_pending or _swing_timer > 0.0:
+		return
+	if _clips != null and _clips.is_playing_oneshot():
 		return
 	if event.is_action_pressed("interact") and _current_interactable != null:
 		var itype: String = str(_current_interactable.get_meta("interact_type", ""))
 		var target_node: Node = _current_interactable.get_meta("interact_target", null)
 		if itype == "bramble":
-			_swing_timer = 0.25
-		interact_triggered.emit(itype, target_node)
+			_swing_at_bramble(target_node, _current_interactable)
+		else:
+			interact_triggered.emit(itype, target_node)
 	elif event.is_action_pressed("whistle_dog"):
+		_whistle_pending = _clips != null
 		AudioSynth.play_one_shot(self, AudioSynth.get_whistle(), "SFX_Foley", -3.0)
 		whistled.emit(global_position)
 
+
+func _swing_at_bramble(target: Node, area: Area3D) -> void:
+	var duration := 0.25
+	var authored := _clips != null and _clips.play_oneshot(&"work_swing")
+	if authored:
+		duration = _clips.get_oneshot_length()
+	elif _clips == null:
+		_swing_timer = duration
+	await get_tree().create_timer(duration * WORK_IMPACT_FRACTION, false, true).timeout
+	if is_retreating or input_locked or not is_instance_valid(target) or not is_instance_valid(area):
+		return
+	if area.collision_layer == 0 or not _nearby_interactables.has(area):
+		return
+	if not authored or _clips.is_playing_oneshot(&"work_swing"):
+		interact_triggered.emit("bramble", target)
+
+
 func _physics_process(delta: float) -> void:
+	_update_warmth(delta)
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 
 	var move_dir := Vector3.ZERO
 	if not input_locked and not is_retreating:
-		var ix := Input.get_axis("move_left", "move_right")
-		var iz := Input.get_axis("move_forward", "move_back")
-		if camera_rig != null:
-			move_dir = (camera_rig.get_flat_right() * ix - camera_rig.get_flat_forward() * iz)
-		else:
-			move_dir = Vector3(ix, 0.0, iz)
-		if move_dir.length() > 0.05:
-			move_dir = move_dir.normalized()
+		var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		if _clips != null and _clips.is_playing_oneshot(&"whistle") and input.length() > 0.05:
+			if _clips.get_oneshot_position() >= WHISTLE_CANCEL_TIME:
+				_clips.cancel_oneshot()
+		if not _whistle_pending and _swing_timer <= 0.0 and (_clips == null or not _clips.is_playing_oneshot()):
+			if camera_rig != null:
+				move_dir = camera_rig.get_flat_right() * input.x - camera_rig.get_flat_forward() * input.y
+			else:
+				move_dir = Vector3(input.x, 0.0, input.y)
+			if move_dir.length() > 0.05:
+				move_dir = move_dir.normalized()
 
 	# Only count as wading in shallow water when actually down in the creek (not on dry stepping stones!)
 	var in_water := global_position.y < 0.03 and island_terrain != null and island_terrain.is_in_shallow_creek(global_position)
@@ -167,34 +202,44 @@ func _physics_process(delta: float) -> void:
 	var target_vel := move_dir * speed
 	velocity.x = lerpf(velocity.x, target_vel.x, 1.0 - exp(-12.0 * delta))
 	velocity.z = lerpf(velocity.z, target_vel.z, 1.0 - exp(-12.0 * delta))
+	if _whistle_pending and Vector2(velocity.x, velocity.z).length() <= WHISTLE_STOP_SPEED:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		_whistle_pending = false
+		_clips.play_oneshot(&"whistle")
 	move_and_slide()
 
-	# Smooth facing rotation
-	var horiz_vel := Vector2(velocity.x, velocity.z)
-	if horiz_vel.length() > 0.25:
-		var target_yaw := atan2(-velocity.x, -velocity.z)
+	# Facing stays on the visual root. Authored clips own bob and lean;
+	# the procedural stand-in still uses the old sway when no glTF is attached.
+	var real_velocity := get_real_velocity()
+	var horiz_vel := Vector2(real_velocity.x, real_velocity.z)
+	var traveled_speed := horiz_vel.length()
+	if _clips != null:
+		_clips.set_locomotion(traveled_speed, &"walk_chilled" if is_chilled else &"walk")
+	if traveled_speed > CharacterClipDriver.MOVE_THRESHOLD:
+		var target_yaw := atan2(-horiz_vel.x, -horiz_vel.y)
 		_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, target_yaw, 1.0 - exp(-11.0 * delta))
-		_walk_phase += delta * (8.5 if not is_chilled else 6.8)
-		_visual_root.position.y = absf(sin(_walk_phase)) * 0.09
-		_visual_root.rotation.z = sin(_walk_phase) * (0.06 if not is_chilled else 0.10)
-		_step_timer -= delta
-		if _step_timer <= 0.0:
-			_step_timer = 0.36 if not is_chilled else 0.46
+		if _clips == null:
+			_walk_phase += delta * (8.5 if not is_chilled else 6.8)
+			_visual_root.position.y = absf(sin(_walk_phase)) * 0.09
+			_visual_root.rotation.z = sin(_walk_phase) * (0.06 if not is_chilled else 0.10)
+		_step_distance += traveled_speed * delta
+		if _step_distance >= 0.50:
+			_step_distance -= 0.50
 			var kind := "water" if in_water else ("gravel" if (island_terrain != null and island_terrain.is_on_trail(global_position)) else "grass")
 			AudioSynth.play_one_shot(self, AudioSynth.get_footstep(kind), "SFX_Foley", -9.0, randf_range(0.92, 1.08))
-	else:
+	elif _clips == null:
 		_visual_root.position.y = lerpf(_visual_root.position.y, 0.0, 10.0 * delta)
-		# Subtle shiver when chilled while standing still
 		var shiver := sin(Time.get_ticks_msec() * 0.045) * 0.03 if is_chilled else 0.0
 		_visual_root.rotation.z = lerpf(_visual_root.rotation.z, shiver, 10.0 * delta)
 
-	if _swing_timer > 0.0:
-		_swing_timer = maxf(0.0, _swing_timer - delta)
-		_visual_root.rotation.x = sin((_swing_timer / 0.25) * PI) * 0.28
-	else:
-		_visual_root.rotation.x = lerpf(_visual_root.rotation.x, 0.0, 12.0 * delta)
+	if _clips == null:
+		if _swing_timer > 0.0:
+			_swing_timer = maxf(0.0, _swing_timer - delta)
+			_visual_root.rotation.x = sin((_swing_timer / 0.25) * PI) * 0.28
+		else:
+			_visual_root.rotation.x = lerpf(_visual_root.rotation.x, 0.0, 12.0 * delta)
 
-	_update_warmth(delta)
 	_refresh_nearest_interactable()
 
 func _update_warmth(delta: float) -> void:
@@ -207,13 +252,18 @@ func _update_warmth(delta: float) -> void:
 		warmth = maxf(0.0, warmth + weather_drain_rate * delta)
 
 	is_chilled = warmth < CHILLED_THRESHOLD
-	_hip_lantern.set_dim_multiplier(0.45 if is_chilled else 1.0)
+	if _hip_lantern != null:
+		_hip_lantern.set_dim_multiplier(0.45 if is_chilled else 1.0)
 
 	if absf(warmth - prev_warmth) > 0.01:
 		warmth_changed.emit(warmth, is_chilled)
 
 	if warmth <= 0.0 and not is_retreating:
 		is_retreating = true
+		_whistle_pending = false
+		_swing_timer = 0.0
+		if _clips != null:
+			_clips.cancel_oneshot()
 		var respawn := Vector3(-7.5, 1.2, 6.2)
 		if last_lit_hearth != null and is_instance_valid(last_lit_hearth):
 			respawn = last_lit_hearth.get_respawn_position()

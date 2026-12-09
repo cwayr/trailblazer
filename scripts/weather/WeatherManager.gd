@@ -6,6 +6,8 @@ signal mood_changed(preset: WeatherPreset)
 const AUTO_CYCLE_SECONDS := 50.0
 const TRANSITION_SECONDS := 4.5
 
+@export var auto_cycle_enabled: bool = true
+
 var presets: Array[WeatherPreset] = []
 var current_index: int = 0
 var _cycle_timer: float = 0.0
@@ -235,9 +237,10 @@ func _process(delta: float) -> void:
 	if follow_target != null:
 		rain_particles.global_position = follow_target.global_position + Vector3(0.0, 12.0, 0.0)
 
-	_cycle_timer += delta
-	if _cycle_timer >= AUTO_CYCLE_SECONDS:
-		cycle_mood(false)
+	if auto_cycle_enabled:
+		_cycle_timer += delta
+		if _cycle_timer >= AUTO_CYCLE_SECONDS:
+			cycle_mood(false)
 
 	if _blend_t < 1.0:
 		_blend_t = minf(1.0, _blend_t + delta / TRANSITION_SECONDS)

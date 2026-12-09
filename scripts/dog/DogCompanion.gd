@@ -1,22 +1,41 @@
 class_name DogCompanion
 extends CharacterBody3D
 
-const FOLLOW_DISTANCE := 2.2
-const TROT_SPEED := 5.4
+const FOLLOW_DISTANCE := 1.8
+const FOLLOW_RESUME_DISTANCE := 2.1
+const FOLLOW_SPEED := 1.22
+const CATCH_UP_SPEED := 1.53
+const CATCH_UP_START_DISTANCE := 3.0
+const SCOUT_TROT_SPEED := 1.05
+const FOLLOW_DISTANCE_GAIN := 0.8
+const SIT_DELAY := 0.8
+const GUIDE_RADIUS := 25.0
+const SNIFF_SPEED := 0.50
+const SCOUT_STOP_DISTANCE := 0.55
+const ALERT_DURATION := 1.5
 const GRAVITY := 18.0
 
 var ranger: RangerController
 var island_terrain: IslandTerrain
+var weather_manager: WeatherManager
 
 var is_wet: bool = false
 var _in_shelter: bool = false
-var _creek_target: Vector3 = Vector3.ZERO
-var _creek_mode_timer: float = 0.0
-var _did_creek_bark: bool = false
+var _following := false
+var _scout_target: Vector3
+var _scout_time_left := 0.0
+var _alert_time_left := 0.0
+var _alert_target: Vector3
+var _alert_tracks_ranger := false
+var _standing_time := SIT_DELAY
+var _dry_bank_time_left := 0.0
+var _shake_pending := false
 var _shake_timer: float = 0.0
 var _trot_phase: float = 0.0
 
 var _visual_root: Node3D
+var _clips: CharacterClipDriver
+var _min_trot_speed := 0.0
 var _tail_node: Node3D
 var _shelter_detector: Area3D
 
@@ -46,7 +65,12 @@ func _ready() -> void:
 	_shelter_detector.area_exited.connect(_on_shelter_exited)
 	add_child(_shelter_detector)
 
-	_build_dog_mesh()
+	_clips = CharacterClipDriver.attach_to_body(self, "res://scenes/characters/char_dog.tscn")
+	if _clips != null:
+		_visual_root = _clips
+		_min_trot_speed = _clips.get_locomotion_speed_range(&"trot").x
+	else:
+		_build_dog_mesh()
 
 func _build_dog_mesh() -> void:
 	# Chunky 0.65m high-contrast rust (#B86F58) & cream (#D9D2C0) dog
@@ -89,75 +113,183 @@ func set_raining(raining: bool) -> void:
 	if raining and not _in_shelter:
 		is_wet = true
 
+func reset_behavior() -> void:
+	velocity = Vector3.ZERO
+	_following = false
+	_scout_time_left = 0.0
+	_alert_time_left = 0.0
+	_alert_tracks_ranger = false
+	_shake_pending = false
+	_shake_timer = 0.0
+	_dry_bank_time_left = 0.0
+	_standing_time = SIT_DELAY
+	is_wet = false
+	if _clips != null:
+		_clips.cancel_oneshot()
+		_clips.set_locomotion(0.0)
+
+
 func on_whistle(ranger_pos: Vector3) -> void:
-	# Contextual whistle: if near the shallow creek, run ahead to creek & splash/bark!
+	_scout_time_left = 0.0
+	_alert_time_left = 0.0
+	_following = false
+	var mood := weather_manager.get_current_preset().id if weather_manager != null else ""
+	if mood == "coastal_squall" or mood == "lantern_dusk":
+		var light := _nearest_guide_light(ranger_pos)
+		if light != null:
+			_scout_toward(light.global_position)
+		else:
+			_bark(ranger_pos, true)
+		return
 	if island_terrain != null:
-		var cx := island_terrain.get_creek_center_x(ranger_pos.z)
-		if absf(ranger_pos.x - cx) < 7.5:
-			_creek_target = Vector3(cx, island_terrain.get_height_at(cx, ranger_pos.z), clampf(ranger_pos.z, -6.5, 9.5))
-			_creek_mode_timer = 4.2
-			_did_creek_bark = false
+		var z := clampf(ranger_pos.z, -6.5, 9.5)
+		var x := island_terrain.get_creek_center_x(z)
+		if absf(ranger_pos.x - x) < 7.5 and absf(ranger_pos.z - z) < 2.0:
+			_scout_toward(Vector3(x, island_terrain.get_height_at(x, z), z))
 			return
-	# Otherwise cheerful bark & bound to ranger
+	_bark(ranger_pos, true)
+
+
+func _nearest_guide_light(origin: Vector3) -> Node3D:
+	var nearest: Node3D
+	var radius_squared := GUIDE_RADIUS * GUIDE_RADIUS
+	var nearest_distance := radius_squared
+	for guide: Node3D in get_tree().get_nodes_in_group("dog_guidance_lights"):
+		var distance := guide.global_position.distance_squared_to(origin)
+		if distance <= nearest_distance and guide.global_position.distance_squared_to(global_position) <= radius_squared:
+			nearest = guide
+			nearest_distance = distance
+	return nearest
+
+
+func _scout_toward(target: Vector3) -> void:
+	_scout_target = target
+	# Allow enough time to approach at a trot, nose down near the destination.
+	_scout_time_left = global_position.distance_to(target) / SCOUT_TROT_SPEED + 5.0
+
+
+func _bark(target: Vector3, track_ranger: bool = false) -> void:
+	_alert_target = target
+	_alert_tracks_ranger = track_ranger
+	_alert_time_left = ALERT_DURATION
 	AudioSynth.play_one_shot(self, AudioSynth.get_dog_bark(), "SFX_Foley", -4.0)
-	_creek_mode_timer = 0.0
+
 
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
 
+	var scouting := _scout_time_left > 0.0
 	var goal_pos := global_position
-	var stop_dist := FOLLOW_DISTANCE
-	if _creek_mode_timer > 0.0:
-		_creek_mode_timer -= delta
-		goal_pos = _creek_target
-		stop_dist = 0.65
-		if global_position.distance_to(_creek_target) < 1.1 and not _did_creek_bark:
-			_did_creek_bark = true
-			is_wet = true
-			AudioSynth.play_one_shot(self, AudioSynth.get_dog_bark(), "SFX_Foley", -3.0)
-			AudioSynth.play_one_shot(self, AudioSynth.get_footstep("water"), "SFX_Foley", -3.0, 0.95)
-			DioramaMeshBuilder.spawn_dust_puff(get_parent(), global_position, DioramaMeshBuilder.LIMESTONE)
+	if scouting:
+		goal_pos = _scout_target
+		_scout_time_left -= delta
 	elif ranger != null:
 		goal_pos = ranger.global_position
-
 	var to_goal := goal_pos - global_position
 	to_goal.y = 0.0
-	var dist := to_goal.length()
-	if dist > stop_dist and _shake_timer <= 0.0:
-		var dir := to_goal.normalized()
-		var spd := TROT_SPEED if dist > 4.5 else TROT_SPEED * 0.78
-		velocity.x = lerpf(velocity.x, dir.x * spd, 10.0 * delta)
-		velocity.z = lerpf(velocity.z, dir.z * spd, 10.0 * delta)
-		var target_yaw := atan2(-dir.x, -dir.z)
-		_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, target_yaw, 12.0 * delta)
+	var distance := to_goal.length()
+	if scouting and distance <= SCOUT_STOP_DISTANCE:
+		_scout_time_left = 0.0
+		_bark(_scout_target)
+
+	var paused := _alert_time_left > 0.0 or _shake_pending or _shake_timer > 0.0
+	if _clips != null:
+		paused = paused or _clips.is_playing_oneshot()
+
+	var desired_velocity := Vector3.ZERO
+	if not paused:
+		var direction := to_goal.normalized()
+		if scouting:
+			desired_velocity = direction * (SNIFF_SPEED if distance < 1.65 else SCOUT_TROT_SPEED)
+		elif ranger != null:
+			desired_velocity = direction * _get_follow_speed(direction, distance)
+	velocity.x = lerpf(velocity.x, desired_velocity.x, 1.0 - exp(-12.0 * delta))
+	velocity.z = lerpf(velocity.z, desired_velocity.z, 1.0 - exp(-12.0 * delta))
+	move_and_slide()
+
+	var real_velocity := get_real_velocity()
+	var horizontal_speed := Vector2(real_velocity.x, real_velocity.z).length()
+	var moving := horizontal_speed > CharacterClipDriver.MOVE_THRESHOLD
+	var alerting := _alert_time_left > 0.0
+	if alerting or moving:
+		var facing := real_velocity
+		if alerting:
+			var focus := ranger.global_position if _alert_tracks_ranger and is_instance_valid(ranger) else _alert_target
+			facing = focus - global_position
+		if Vector2(facing.x, facing.z).length_squared() > 0.0001:
+			var yaw := atan2(-facing.x, -facing.z)
+			_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, yaw, 1.0 - exp(-12.0 * delta))
+
+	_update_water_state(delta)
+	_alert_time_left = maxf(0.0, _alert_time_left - delta)
+	if _shake_pending and not alerting and not moving:
+		_shake_pending = false
+		is_wet = false
+		if _clips != null:
+			_clips.play_oneshot(&"shake_dry")
+		else:
+			_shake_timer = 0.55
+		DioramaMeshBuilder.spawn_dust_puff(get_parent(), global_position + Vector3(0.0, 0.35, 0.0), DioramaMeshBuilder.LIMESTONE)
+
+	_standing_time = 0.0 if moving else minf(_standing_time + delta, SIT_DELAY)
+	if _clips != null:
+		if moving:
+			var clip := &"sniff_track" if horizontal_speed < _min_trot_speed else &"trot"
+			var catching_up := clip == &"trot" and not scouting and distance > CATCH_UP_START_DISTANCE
+			_clips.set_locomotion(horizontal_speed, clip, &"", catching_up)
+		elif alerting:
+			_clips.set_locomotion(0.0, &"", &"bark_alert")
+		elif _standing_time >= SIT_DELAY:
+			_clips.set_locomotion(0.0)
+		else:
+			_clips.hold_locomotion()
+	else:
+		_animate_fallback(delta, moving)
+
+
+func _get_follow_speed(direction: Vector3, distance: float) -> float:
+	var ranger_velocity := ranger.get_real_velocity()
+	ranger_velocity.y = 0.0
+	var resume_distance := FOLLOW_DISTANCE + 0.20 if _following else FOLLOW_RESUME_DISTANCE
+	_following = ranger_velocity.length() > CharacterClipDriver.MOVE_THRESHOLD or distance > resume_distance
+	if not _following:
+		return 0.0
+
+	# Match the component of the ranger's pace away from the dog, then close
+	# the remaining gap gradually. This keeps the dog moving inside the leash.
+	var pace := maxf(0.0, ranger_velocity.dot(direction))
+	var speed_limit := lerpf(FOLLOW_SPEED, CATCH_UP_SPEED, smoothstep(CATCH_UP_START_DISTANCE, 5.0, distance))
+	return clampf(pace + FOLLOW_DISTANCE_GAIN * (distance - FOLLOW_DISTANCE), 0.0, speed_limit)
+
+
+func _update_water_state(delta: float) -> void:
+	var wading := (island_terrain != null and global_position.y < 0.03
+		and island_terrain.is_in_shallow_creek(global_position))
+	if wading:
+		is_wet = true
+		_dry_bank_time_left = 0.35
+	elif _dry_bank_time_left > 0.0 and is_on_floor():
+		_dry_bank_time_left = maxf(0.0, _dry_bank_time_left - delta)
+		if _dry_bank_time_left == 0.0 and is_wet:
+			_shake_pending = true
+
+
+func _animate_fallback(delta: float, moving: bool) -> void:
+	_tail_node.rotation.z = sin(Time.get_ticks_msec() * 0.016) * 0.45
+	if moving:
 		_trot_phase += delta * 13.0
 		_visual_root.position.y = absf(sin(_trot_phase)) * 0.11
 	else:
-		velocity.x = lerpf(velocity.x, 0.0, 10.0 * delta)
-		velocity.z = lerpf(velocity.z, 0.0, 10.0 * delta)
 		_visual_root.position.y = lerpf(_visual_root.position.y, 0.0, 10.0 * delta)
+	_shake_timer = maxf(0.0, _shake_timer - delta)
+	_visual_root.rotation.z = sin(_shake_timer * 48.0) * 0.28
 
-	move_and_slide()
-
-	# Happy tail wag
-	_tail_node.rotation.z = sin(Time.get_ticks_msec() * 0.016) * 0.45
-
-	# Quick shake-dry bounce when entering shelter out of the rain
-	if _shake_timer > 0.0:
-		_shake_timer = maxf(0.0, _shake_timer - delta)
-		_visual_root.rotation.z = sin(_shake_timer * 48.0) * 0.28
-		_visual_root.scale = Vector3(1.06, 0.94, 1.06)
-	else:
-		_visual_root.rotation.z = lerpf(_visual_root.rotation.z, 0.0, 12.0 * delta)
-		_visual_root.scale = _visual_root.scale.lerp(Vector3.ONE, 12.0 * delta)
 
 func _on_shelter_entered(_area: Area3D) -> void:
 	_in_shelter = true
-	if is_wet:
-		is_wet = false
-		_shake_timer = 0.55
-		DioramaMeshBuilder.spawn_dust_puff(get_parent(), global_position + Vector3(0.0, 0.35, 0.0), DioramaMeshBuilder.LIMESTONE)
+	_shake_pending = is_wet
+
 
 func _on_shelter_exited(_area: Area3D) -> void:
 	_in_shelter = false

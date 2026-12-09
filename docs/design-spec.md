@@ -43,6 +43,7 @@
 | Dark Wrought Iron | `#2E3238` | Trail lanterns, pitons, hooks, camp kettles |
 | Lantern Flame / Hearth | `#FFB35C` | Warm flickering point lights, lit windows, campfires |
 | Rain & Dusk Shadow Tint | `#3F4D63` | Ambient sky shadows, storm mist, cold water |
+| Parchment Cream | `#EFE6D5` | Valid build ghost, dialogue cards, dog fur accents |
 
 ## 3. Camera, Lighting & Weather Spec (Godot 4)
 
@@ -75,7 +76,7 @@
 - **Environmental Scale:** Coastal pines/cedars tower at `8m–15m` tall (with `~3.5m` bare lower trunk clearance so the ranger walks underneath cleanly), slate boulders are `1.5m–3.5m` tall, and terraced cliffs rise `8m–14m`.
 - **Character Height & Proportions:** Ranger is `1.5m` tall, built at calm, grounded-chunky `~4.5–5.5` heads tall (sturdy boots, long draped hooded cloak, visible pack, iron lantern clipped at hip—never a spherical blob or bobblehead).
 - **Door / Shelter Scale:** `2.4m–2.8m` tall lean-tos and doorways (`~1.6x` character height) so interiors read clearly from `-30°` pitch.
-- **The Dog:** `0.60m–0.65m` tall, stocky coastal hound silhouette with clear snout, floppy ears, tail, and waxed saddlebag once upgraded. High-contrast warm terracotta/cream fur so it never blends into sage grass.
+- **The Dog:** `0.70m–0.75m` tall (official model `0.725m`, approved by Caleb Dec 9, 2026), stocky coastal hound silhouette with clear snout, floppy ears, tail, and waxed saddlebag once upgraded. High-contrast warm terracotta/cream fur so it never blends into sage grass.
 
 ### Locked Rigging & Animation Spec
 - Do NOT use `SkeletonProfileHumanoid` mocap retargeting (chunky stylized proportions deform poorly with realistic mocap). Use simple, clean custom armatures exported inside the `.glb` with `AnimationPlayer` clips keyframed at `24fps`. Movement must stay calm, sturdy, and unhurried (gentle steady stride and slight lean into wind/rain—never a goofy cartoon side-to-side waddle or exaggerated bounce).

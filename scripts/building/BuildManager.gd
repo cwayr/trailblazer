@@ -360,6 +360,7 @@ func _create_stepping_stones(pos: Vector3, rot_y: float) -> Node3D:
 func _create_iron_lantern(pos: Vector3, rot_y: float) -> Node3D:
 	var root := Node3D.new()
 	root.name = "IronTrailLantern"
+	root.add_to_group("dog_guidance_lights")
 	root.position = pos
 	root.rotation.y = rot_y
 

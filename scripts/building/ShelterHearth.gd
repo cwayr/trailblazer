@@ -12,6 +12,7 @@ var hearth_audio: AudioStreamPlayer3D
 
 func _ready() -> void:
 	add_to_group("hearths")
+	add_to_group("dog_guidance_lights")
 	_build_visuals_and_zones()
 
 func _build_visuals_and_zones() -> void:
