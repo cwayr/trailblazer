@@ -5,6 +5,8 @@ const FOLLOW_DISTANCE := 1.8
 const FOLLOW_RESUME_DISTANCE := 2.1
 const FOLLOW_SPEED := 1.22
 const CATCH_UP_SPEED := 1.53
+const CATCH_UP_START_DISTANCE := 3.0
+const SCOUT_TROT_SPEED := 1.05
 const FOLLOW_DISTANCE_GAIN := 0.8
 const SIT_DELAY := 0.8
 const GUIDE_RADIUS := 25.0
@@ -33,7 +35,7 @@ var _trot_phase: float = 0.0
 
 var _visual_root: Node3D
 var _clips: CharacterClipDriver
-var _trot_speed_range: Vector2
+var _min_trot_speed := 0.0
 var _tail_node: Node3D
 var _shelter_detector: Area3D
 
@@ -66,7 +68,7 @@ func _ready() -> void:
 	_clips = CharacterClipDriver.attach_to_body(self, "res://scenes/characters/char_dog.tscn")
 	if _clips != null:
 		_visual_root = _clips
-		_trot_speed_range = _clips.get_locomotion_speed_range(&"trot")
+		_min_trot_speed = _clips.get_locomotion_speed_range(&"trot").x
 	else:
 		_build_dog_mesh()
 
@@ -163,7 +165,7 @@ func _nearest_guide_light(origin: Vector3) -> Node3D:
 func _scout_toward(target: Vector3) -> void:
 	_scout_target = target
 	# Allow enough time to approach at a trot, nose down near the destination.
-	_scout_time_left = global_position.distance_to(target) / FOLLOW_SPEED + 5.0
+	_scout_time_left = global_position.distance_to(target) / SCOUT_TROT_SPEED + 5.0
 
 
 func _bark(target: Vector3, track_ranger: bool = false) -> void:
@@ -199,7 +201,7 @@ func _physics_process(delta: float) -> void:
 	if not paused:
 		var direction := to_goal.normalized()
 		if scouting:
-			desired_velocity = direction * (SNIFF_SPEED if distance < 1.65 else FOLLOW_SPEED)
+			desired_velocity = direction * (SNIFF_SPEED if distance < 1.65 else SCOUT_TROT_SPEED)
 		elif ranger != null:
 			desired_velocity = direction * _get_follow_speed(direction, distance)
 	velocity.x = lerpf(velocity.x, desired_velocity.x, 1.0 - exp(-12.0 * delta))
@@ -233,8 +235,9 @@ func _physics_process(delta: float) -> void:
 	_standing_time = 0.0 if moving else minf(_standing_time + delta, SIT_DELAY)
 	if _clips != null:
 		if moving:
-			var clip := &"sniff_track" if horizontal_speed < _trot_speed_range.x else &"trot"
-			_clips.set_locomotion(horizontal_speed, clip, &"", horizontal_speed > _trot_speed_range.y)
+			var clip := &"sniff_track" if horizontal_speed < _min_trot_speed else &"trot"
+			var catching_up := clip == &"trot" and not scouting and distance > CATCH_UP_START_DISTANCE
+			_clips.set_locomotion(horizontal_speed, clip, &"", catching_up)
 		elif alerting:
 			_clips.set_locomotion(0.0, &"", &"bark_alert")
 		elif _standing_time >= SIT_DELAY:
@@ -256,7 +259,7 @@ func _get_follow_speed(direction: Vector3, distance: float) -> float:
 	# Match the component of the ranger's pace away from the dog, then close
 	# the remaining gap gradually. This keeps the dog moving inside the leash.
 	var pace := maxf(0.0, ranger_velocity.dot(direction))
-	var speed_limit := lerpf(FOLLOW_SPEED, CATCH_UP_SPEED, smoothstep(3.0, 5.0, distance))
+	var speed_limit := lerpf(FOLLOW_SPEED, CATCH_UP_SPEED, smoothstep(CATCH_UP_START_DISTANCE, 5.0, distance))
 	return clampf(pace + FOLLOW_DISTANCE_GAIN * (distance - FOLLOW_DISTANCE), 0.0, speed_limit)
 
 

@@ -14,11 +14,8 @@ const MOVE_THRESHOLD := 0.16
 @export var extra_clips: Array[StringName] = []
 @export var playback_scale_limits: Dictionary[StringName, Vector2] = {}
 @export var catch_up_playback_scale: float = 0.0
-@export var idle_visual_lift: float = 0.0
 
 var _player: AnimationPlayer
-var _model: Node3D
-var _model_base_y := 0.0
 var _state_clip: StringName
 var _state_speed_scale := 1.0
 var _oneshot_clip: StringName
@@ -62,7 +59,6 @@ static func attach_to_body(body: CharacterBody3D, scene_path: String) -> Charact
 
 func _ready() -> void:
 	MatteSurfaceLibrary.apply(self)
-	set_process(false)
 	if Engine.is_editor_hint():
 		return
 	_player = find_child("AnimationPlayer", true, false) as AnimationPlayer
@@ -74,18 +70,6 @@ func _ready() -> void:
 		_resolve(clip)
 	set_locomotion(0.0)
 	_player.advance(0.0)
-	if idle_visual_lift > 0.0:
-		_model = get_node_or_null("Visual") as Node3D
-		if _model != null:
-			_model_base_y = _model.position.y
-			_process(BLEND_TIME)
-			set_process(true)
-
-
-func _process(delta: float) -> void:
-	var lift := idle_visual_lift if _player.current_animation == idle_clip else 0.0
-	_model.position.y = move_toward(_model.position.y, _model_base_y + lift,
-		idle_visual_lift * delta / BLEND_TIME)
 
 
 func set_locomotion(speed: float, moving_clip: StringName = &"", stopped_clip: StringName = &"",

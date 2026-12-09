@@ -12,16 +12,15 @@ script = ExtResource("2_script")
 idle_clip = &"idle_sit"
 move_clip = &"trot"
 authored_move_speeds = Dictionary[StringName, float]({
-&"sniff_track": 0.481,
-&"trot": 0.889
+&"sniff_track": 0.516,
+&"trot": 1.052
 })
 playback_scale_limits = Dictionary[StringName, Vector2]({
-&"sniff_track": Vector2(0.80, 1.25),
-&"trot": Vector2(0.85, 1.30)
+&"sniff_track": Vector2(0.90, 1.10),
+&"trot": Vector2(0.70, 1.16)
 })
 extra_clips = Array[StringName]([&"bark_alert", &"shake_dry"])
-catch_up_playback_scale = 1.73
-idle_visual_lift = 0.038
+catch_up_playback_scale = 1.46
 
 [node name="Visual" parent="." instance=ExtResource("1_model")]
 

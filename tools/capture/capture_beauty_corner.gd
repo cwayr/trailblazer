@@ -63,7 +63,7 @@ func _capture() -> void:
 	dog.position += Vector3(0.4, 0.0, 0.9)
 	camera_rig.distance = camera_rig.min_distance
 	player.play(&"walk")
-	player.seek(0.58, true)
+	player.seek(player.get_animation(&"walk").length * 0.435, true)
 	player.pause()
 	await create_timer(0.55).timeout
 	var success := _save_shot("beauty_corner_lantern_closeup.png")

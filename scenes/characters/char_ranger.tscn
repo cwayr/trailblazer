@@ -11,12 +11,12 @@ height = 1.5
 [node name="CharRanger" type="Node3D"]
 script = ExtResource("2_script")
 authored_move_speeds = Dictionary[StringName, float]({
-&"walk": 0.747,
-&"walk_chilled": 0.497
+&"walk": 1.035,
+&"walk_chilled": 0.771
 })
 playback_scale_limits = Dictionary[StringName, Vector2]({
-&"walk": Vector2(0.85, 1.45),
-&"walk_chilled": Vector2(0.85, 1.60)
+&"walk": Vector2(0.72, 1.10),
+&"walk_chilled": Vector2(0.72, 1.10)
 })
 extra_clips = Array[StringName]([&"work_swing", &"whistle", &"rest_sit"])
 
